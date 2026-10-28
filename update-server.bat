@@ -1,26 +1,28 @@
 @echo off
 chcp 65001 >nul
-rem Отправляет новый код бота на сервер и перезапускает его. База и .env на сервере не трогаются.
+rem Обновляет бота на сервере (ветка main).
+rem Код берётся из ветки git (только закоммиченное). База и .env на сервере не трогаются.
 cd /d "%~dp0"
-rem адрес сервера (например root@1.2.3.4) — в файле deploy\server.local, он не попадает в git
 if not exist deploy\server.local (echo Создайте файл deploy\server.local с адресом сервера, например: root@1.2.3.4 & pause & exit /b 1)
 set /p SERVER=<deploy\server.local
 set KEY=-i "%USERPROFILE%\.ssh\ogp_server"
 
-echo [1/3] Упаковка кода...
-tar -czf "%TEMP%\ogp-update.tgz" src assets/logo.webp package.json package-lock.json deploy
+set BRANCH=main& set DIR=/opt/ogp-bot& set SVC=ogp-bot
+
+echo [1/3] Упаковка ветки %BRANCH%...
+git archive --format=tar.gz -o "%TEMP%\ogp-update.tgz" %BRANCH% src assets/logo.webp package.json package-lock.json deploy
 if errorlevel 1 goto fail
 
-echo [2/3] Отправка на сервер — если спросит пароль — введите его (символы не видны)...
+echo [2/3] Отправка на сервер...
 scp %KEY% "%TEMP%\ogp-update.tgz" %SERVER%:/tmp/
 if errorlevel 1 goto fail
 
-echo [3/3] Установка и перезапуск — если спросит пароль — введите его ещё раз...
-ssh %KEY% %SERVER% "rm -rf /opt/ogp-bot/src && tar -xzf /tmp/ogp-update.tgz -C /opt/ogp-bot && cd /opt/ogp-bot && npm ci --omit=dev --no-audit --no-fund && chown -R ogpbot:ogpbot /opt/ogp-bot && systemctl restart ogp-bot && sleep 5 && journalctl -u ogp-bot -n 15 --no-pager"
+echo [3/3] Установка и перезапуск %SVC%...
+ssh %KEY% %SERVER% "rm -rf %DIR%/src && tar -xzf /tmp/ogp-update.tgz -C %DIR% && cd %DIR% && npm ci --omit=dev --no-audit --no-fund && chown -R ogpbot:ogpbot %DIR% && systemctl restart %SVC% && sleep 5 && journalctl -u %SVC% -n 15 --no-pager"
 if errorlevel 1 goto fail
 
 echo.
-echo Готово: бот на сервере обновлён.
+echo Готово: бот обновлён.
 pause
 exit /b 0
 

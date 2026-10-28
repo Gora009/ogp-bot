@@ -42,3 +42,5 @@ cp deploy/ogp-bot.service /etc/systemd/system/ && systemctl enable --now ogp-bot
 Без ключа работает упрощённый разбор. Разборы кешируются в базе: повторный запрос того же документа бесплатен.
 
 Данные хранятся в `data/bot.db` (SQLite) — в репозиторий не попадают.
+
+
