@@ -1,7 +1,7 @@
 import { EmbedBuilder } from 'discord.js';
 import { db } from './db.js';
 import { fetchThreadState, fetchThreads } from './forum.js';
-import { assign, linkAssignDM, pickAuto, refreshMessage } from './complaints.js';
+import { assign, linkAssignDM, pickAuto, refreshMessage, syncThread } from './complaints.js';
 import { postAlert } from './alerts.js';
 import { C, msk, nowTs, sendDM, stamp } from './util.js';
 import { conf } from './config.js';
@@ -70,8 +70,10 @@ async function syncForum(client, forumUrl, res) {
   const missing = [];
   for (const c of open) {
     const t = byId.get(c.thread_id);
-    if (t) applyState(c.thread_id, t);
-    else missing.push(c);
+    if (t) {
+      applyState(c.thread_id, t);
+      await syncThread(client, t).catch((e) => console.error(`тема ${t.id}:`, e.message));
+    } else missing.push(c);
   }
   // темы, ушедшие дальше 3-й страницы: открываем напрямую, по чуть-чуть, начиная с давно не проверенных
   const gone = new Set(db.prepare('SELECT thread_id FROM complaints WHERE forum_gone=1').all().map((r) => r.thread_id));
@@ -82,7 +84,10 @@ async function syncForum(client, forumUrl, res) {
   for (const id of ids.slice(0, DEEP_PER_SYNC)) {
     const c = missing.find((x) => x.thread_id === id);
     try {
-      applyState(id, await fetchThreadState(c.url));
+      const s = await fetchThreadState(c.url);
+      applyState(id, s);
+      // название из списка тут не приходит — только метка и закрытие
+      await syncThread(client, { id, title: null, label: s.label, locked: s.locked }).catch(() => {});
     } catch (e) {
       // тема удалена — больше не проверяем; другая ошибка — отметим проверку, чтобы не застревать на ней
       const deleted = /HTTP 404/.test(e.message);

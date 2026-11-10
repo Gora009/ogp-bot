@@ -17,7 +17,7 @@ const DEFAULTS = [
   ['Первый ЗГП', ['первый заместитель', 'первый згп', '1 згп', '1 й згп', '1 ый заместитель', '1 й заместитель', '1 заместитель'], ['ЗГП', 'СГП', 'Прокурор', 'Помощник прокурора']],
   ['ЗГП', ['заместитель генерального прокурора', 'заместитель гп', 'згп'], ['СГП', 'Прокурор', 'Помощник прокурора']],
   ['СГП', ['советник генерального прокурора', 'советник гп', 'сгп', 'советник'], ['Прокурор', 'Помощник прокурора']],
-  ['Прокурор', ['прокурор'], []],
+  ['Прокурор', ['прокурор'], ['Прокурор']],
   ['Помощник прокурора', ['помощник прокурора', 'помощник'], []],
 ];
 
@@ -93,7 +93,8 @@ export function setReviews(name, targetNames) {
   if (bad.length) return { error: `Нет должностей: ${bad.map((b) => `«${b}»`).join(', ')}.` };
   db.prepare('DELETE FROM rank_reviews WHERE reviewer=?').run(r.id);
   const ins = db.prepare('INSERT OR IGNORE INTO rank_reviews(reviewer,target) VALUES(?,?)');
-  for (const id of ids) if (id !== r.id) ins.run(r.id, id);
+  // своя должность тоже допустима: прокурор рассматривает жалобы на прокурора (самого обвиняемого бот не назначит)
+  for (const id of ids) ins.run(r.id, id);
   return { ok: true };
 }
 export function addRank(name, keywords, before = null) {
@@ -122,6 +123,12 @@ export function setKeywordsOf(name, keywords) {
 
 // первый запуск — начальная иерархия (в конце модуля: функции выше уже объявлены)
 if (getSetting('hierarchy_seeded') === null) { resetHierarchy(); setSetting('hierarchy_seeded', '1'); }
+// 11.11.2026: прокурор рассматривает жалобы на прокурора — добавляем в уже настроенную иерархию один раз
+if (getSetting('hierarchy_prosecutor_self') === null) {
+  const p = rankByName('Прокурор');
+  if (p) db.prepare('INSERT OR IGNORE INTO rank_reviews(reviewer,target) VALUES(?,?)').run(p.id, p.id);
+  setSetting('hierarchy_prosecutor_self', '1');
+}
 /** Поднять / опустить должность в списке (выше — старше: при нескольких ролях берётся самая высокая) */
 export function moveRank(id, dir) {
   const list = ranks();

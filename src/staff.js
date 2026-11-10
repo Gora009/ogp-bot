@@ -48,7 +48,10 @@ export async function profile(client, i) {
                                 SUM(result='rejected') rej, SUM(notified_close=1 OR notified_respond=1) overdue,
                                 AVG(CASE WHEN status='closed' AND closed_ts>created_ts THEN closed_ts-created_ts END) avg
                          FROM complaints WHERE assignee_id=? AND status!='old'`).get(id);
-  const lastC = db.prepare(`SELECT * FROM complaints WHERE assignee_id=? AND status!='old' ORDER BY created_ts DESC LIMIT 5`).all(id);
+  // сначала все незакрытые (их число — «Не закрыто»), потом последние закрытые: иначе открытая жалоба постарше
+  // не попадала в пять последних, и цифра «в работе» казалась ошибкой
+  const lastC = db.prepare(`SELECT * FROM complaints WHERE assignee_id=? AND status!='old'
+                            ORDER BY status IN ('assigned','accepted') DESC, created_ts DESC LIMIT ?`).all(id, 6); // 6 строк со ссылками ещё влезают в поле (1024 символа)
   // дела
   const cases = Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM cases WHERE prosecutor_id=? GROUP BY status').all(id).map((r) => [r.status, r.n]));
   const lastCases = db.prepare('SELECT * FROM cases WHERE prosecutor_id=? ORDER BY created_ts DESC LIMIT 5').all(id);
@@ -85,7 +88,7 @@ export async function profile(client, i) {
     ].join('\n'))
     .addFields(
       section('Жалобы', lastC.map(complaintLine), 'Жалоб не было'),
-      col('Всего', cs.total), col('В работе', cs.active), col('Просрочено', cs.overdue),
+      col('Всего', cs.total), col('Не закрыто', cs.active), col('Просрочено', cs.overdue),
       col('Удовлетворено', cs.sat), col('Отклонено', cs.rej), col('Средний срок', avg),
 
       section('Уголовные дела', lastCases.map(caseLine), 'Дел не было'),
