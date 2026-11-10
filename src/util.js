@@ -110,7 +110,8 @@ export async function sendDM(client, userId, payload) {
     // Сбой сети или самого Discord (5xx) — не вина пользователя, только в журнал.
     console.warn(`ЛС ${userId} не доставлено: ${e?.code ?? e?.status ?? ''} ${e?.message ?? e}`);
     const refused = e?.code === 50007 || (e?.status >= 400 && e?.status < 500);
-    if (refused) await reportDmBlocked(client, userId, user, payload).catch((x) => console.error('Закрытые ЛС:', x.message));
+    // карточку в «Закрытые ЛС» — в фоне: рассылка и напоминания не ждут её отправки
+    if (refused) reportDmBlocked(client, userId, user, payload).catch((x) => console.error('Закрытые ЛС:', x.message));
     return false;
   }
 }
