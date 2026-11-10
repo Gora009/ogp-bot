@@ -284,6 +284,9 @@ export function splitMedia(text) {
   return { text: clean.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim(), image, pages };
 }
 
+/** Сколько ЛС рассылки в пути одновременно */
+const BROADCAST_WORKERS = 10;
+
 export async function broadcast(client, i) {
   await i.deferReply(EPH);
   const role = i.options.getRole('role');
@@ -311,10 +314,20 @@ export async function broadcast(client, i) {
   if (pages.length) payload.content = pages.join('\n'); // Tenor/Giphy Discord развернёт под карточкой
   let ok = 0;
   const failed = [];
-  for (let k = 0; k < r.ids.length; k += 5) { // по 5 параллельно: быстро и без упора в лимиты Discord
-    const res = await Promise.all(r.ids.slice(k, k + 5).map((id) => sendDM(client, id, payload)));
-    res.forEach((sent, j) => (sent ? ok++ : failed.push(r.ids[k + j])));
-  }
+  // непрерывная очередь из BROADCAST_WORKERS отправок: следующий получатель берётся, как только освободилось место
+  // (раньше — пачками по 5, и каждая пачка ждала самое медленное ЛС). Лимиты Discord соблюдает сама библиотека.
+  const started = Date.now();
+  let next = 0;
+  let lastProgress = Date.now();
+  const progress = () => i.editReply(`📨 Рассылка… ${ok + failed.length} из ${r.ids.length}`).catch(() => {});
+  await Promise.all(Array.from({ length: Math.min(BROADCAST_WORKERS, r.ids.length) }, async () => {
+    while (next < r.ids.length) {
+      const id = r.ids[next++];
+      if (await sendDM(client, id, payload)) ok++; else failed.push(id);
+      if (Date.now() - lastProgress > 3000) { lastProgress = Date.now(); progress(); }
+    }
+  }));
+  console.log(`Рассылка от ${i.user.id}: доставлено ${ok} из ${r.ids.length} за ${((Date.now() - started) / 1000).toFixed(1)} с`);
   const fail = failed.length
     ? `\n\n⚠️ Не доставлено (закрыты ЛС или нет общего сервера с ботом):\n${failed.slice(0, 40).map((id) => `<@${id}>`).join(' ')}${failed.length > 40 ? ' …' : ''}`
     : '';
