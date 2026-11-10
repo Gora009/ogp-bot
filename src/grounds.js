@@ -146,17 +146,32 @@ function similar(a, b) {
 const norm = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 const STATE = { new: 'на рассмотрении', assigned: 'на рассмотрении', accepted: 'на рассмотрении' };
 
+// состояние темы на форуме (метка «Рассмотрено», «Отказано»… и закрыта ли) — для жалоб, ещё не закрытых в боте
+try { db.exec('ALTER TABLE complaints ADD COLUMN forum_label TEXT'); } catch { /* уже есть */ }
+try { db.exec('ALTER TABLE complaints ADD COLUMN forum_locked INTEGER NOT NULL DEFAULT 0'); } catch { /* уже есть */ }
+
+/** Как сейчас обстоит дело с жалобой: в боте закрыта — итог; иначе — по метке темы на форуме */
+function stateOf(r) {
+  if (r.status === 'closed') return r.result === 'rejected' ? 'отклонена' : r.result === 'satisfied' ? 'удовлетворена' : 'закрыта';
+  if (r.forum_gone) return 'тема удалена с форума';
+  const l = String(r.forum_label ?? '').toLowerCase();
+  if (/отказ|отклон/.test(l)) return 'отклонена';
+  if (/удовлетвор|одобр/.test(l)) return 'удовлетворена';
+  if (/рассмотрено|закрыт/.test(l) || r.forum_locked) return 'рассмотрена на форуме';
+  return STATE[r.status] ?? 'закрыта';
+}
+
 function repeatIssues(c) {
-  const rows = db.prepare(`SELECT thread_id, number, url, author, applicant, violator, status, result FROM complaints
+  const rows = db.prepare(`SELECT thread_id, number, url, author, applicant, violator, status, result, forum_label, forum_locked, forum_gone FROM complaints
                            WHERE thread_id!=? AND status!='old' AND created_ts>=? AND created_ts<=? ORDER BY created_ts DESC`)
     .all(c.thread_id, c.created_ts - 30 * 86400, c.created_ts);
   const out = [];
   for (const r of rows) {
     const same = (c.author && r.author === c.author) || (c.applicant && norm(r.applicant) === norm(c.applicant));
     if (!same || !c.violator || !similar(r.violator, c.violator)) continue;
-    const state = STATE[r.status] ?? (r.result === 'rejected' ? 'отклонена' : r.result === 'satisfied' ? 'удовлетворена' : 'закрыта');
+    const state = stateOf(r);
     out.push(`тот же заявитель и нарушитель, что в [№${r.number ?? '?'}](${r.url}) (${state})` +
-      (r.result === 'rejected' ? ' — если недостатки устранены, повторная подача допустима (ст. 6 ч. 2)' : ''));
+      (state === 'отклонена' ? ' — если недостатки устранены, повторная подача допустима (ст. 6 ч. 2)' : ''));
     if (out.length >= 2) break;
   }
   return out;
@@ -233,7 +248,22 @@ export function groundsEmbed(c, found, ai) {
 export function groundsOf(tid) {
   const r = db.prepare('SELECT * FROM complaint_grounds WHERE thread_id=?').get(tid);
   const found = r ? JSON.parse(r.found) : {};
+  // «повторное обращение» — заново при каждой перерисовке: та жалоба могла с тех пор закрыться или получить отказ
+  const c = r && db.prepare('SELECT * FROM complaints WHERE thread_id=?').get(tid);
+  if (c) {
+    const v = repeatIssues(c);
+    if (v.length) found.v = v; else delete found.v;
+  }
   return Object.keys(found).length ? { found, ai: !!r.ai } : null;
+}
+
+/** Открытые жалобы, у которых в «повторном обращении» упомянута жалоба tid, — их карточки надо перерисовать */
+export function repeatDependents(tid) {
+  const t = db.prepare('SELECT * FROM complaints WHERE thread_id=?').get(tid);
+  if (!t) return [];
+  return db.prepare(`SELECT c.* FROM complaints c JOIN complaint_grounds g ON g.thread_id=c.thread_id
+                     WHERE c.status IN ('new','assigned','accepted') AND c.thread_id!=? AND c.created_ts>=?`)
+    .all(tid, t.created_ts).filter((c) => repeatIssues(c).some((x) => x.includes(`(${t.url})`)));
 }
 
 /**
@@ -241,13 +271,13 @@ export function groundsOf(tid) {
  * Проверки идут по одной (очередь), чтобы опрос форума не ждал ИИ и пачка новых жалоб не ушла в ИИ разом.
  */
 let queue = Promise.resolve();
-export function queueGrounds(c, onFound) {
+export function queueGrounds(c, onFound, recheck = false) { // recheck — повторная проверка: перерисовать и когда стало пусто
   queue = queue.then(async () => {
     try {
       const { found, ai } = await checkGrounds(c);
       db.prepare('INSERT OR REPLACE INTO complaint_grounds(thread_id,found,ai,checked_ts) VALUES(?,?,?,?)')
         .run(c.thread_id, JSON.stringify(found), ai ? 1 : 0, nowTs());
-      if (Object.keys(found).length) await onFound();
+      if (Object.keys(found).length || recheck) await onFound();
     } catch (e) {
       console.error(`Основания отказа, жалоба №${c.number}:`, e.message);
     }

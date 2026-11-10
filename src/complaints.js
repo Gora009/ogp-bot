@@ -11,7 +11,7 @@ import { rankById, rankOfMember, rankOfText, ranks, reviewersOf } from './hierar
 import { conf } from './config.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
 import { deleteAll, destinations, editAll, messageUrl, mirrorsOf, sendAll } from './mirror.js';
-import { groundsEmbed, groundsOf, queueGrounds } from './grounds.js';
+import { groundsEmbed, groundsOf, queueGrounds, repeatDependents } from './grounds.js';
 import { C, COLOR, EPH, displayNameOf, listProsecutors, msk, nameAndTag, nowTs, safeText, sendDM, stamp } from './util.js';
 
 /** Дедлайн ответа (нажать «Принять») — через столько часов после подачи жалобы: время первого напоминания (по умолчанию 24) */
@@ -35,6 +35,17 @@ const head = (c) =>
 
 /** Пометка дубликата в карточке — строкой в конце, как в оригинале */
 const DUP_LINE = '\n\n⚠️ **Дубликат номера жалобы!**';
+
+/**
+ * Дубликат номера: такой номер уже есть у другой жалобы. Не дубликат — повторная подача на рассмотрение:
+ * тот же заявитель с тем же номером, а прежняя жалоба уже закрыта.
+ */
+export function isDuplicate(number, threadId, applicant) {
+  if (!number) return false;
+  const same = (a) => !!a && !!applicant && a.toLowerCase().replace(/\s+/g, ' ').trim() === applicant.toLowerCase().replace(/\s+/g, ' ').trim();
+  return db.prepare('SELECT status, applicant FROM complaints WHERE number=? AND thread_id!=?').all(number, threadId)
+    .some((r) => !(['closed', 'old'].includes(r.status) && same(r.applicant)));
+}
 
 /** Отдельное предупреждение в канал сразу после карточки дубликата */
 export function duplicateEmbed(c) {
@@ -520,6 +531,7 @@ async function handleComplaint(client, i) {
       await (i.isFromMessage() ? i.update(messagePayload(f)) : i.reply({ ...messagePayload(f), ...EPH }));
     }
     await resolveAlerts(client, f, closedText(i.user.id), null, complaintEmbed(f));
+    await refreshRepeatDependents(client, f.thread_id); // в «повторном обращении» других жалоб — уже с итогом
     return;
   }
 
@@ -567,10 +579,10 @@ async function handleComplaint(client, i) {
 
 /* ---------- опрос форума ---------- */
 async function postComplaint(client, t) {
-  const dup = t.number && db.prepare('SELECT 1 FROM complaints WHERE number=?').get(t.number) ? 1 : 0;
   // пункты жалобы: «Сведения о нарушителе» → уровень жалобы, «Сведения о заявителе» → имя заявителя
   const { violator, applicant } = await fetchComplaintDetails(t.url)
     .catch((e) => { console.error('complaint details:', e.message); return {}; });
+  const dup = isDuplicate(t.number, t.id, applicant ?? applicantFromTitle(t.title)) ? 1 : 0;
   // на кого жалоба по иерархии: ЗГП, прокурор… — тогда её получают только те, кто рассматривает эту должность
   const target = targetRankOf(violator);
   const restricted = target ? 1 : 0;
@@ -588,9 +600,89 @@ async function postComplaint(client, t) {
   if (sent[0]) db.prepare('UPDATE complaints SET message_id=? WHERE thread_id=?').run(sent[0].id, t.id);
   linkAssignDM(client, t.id);
   // дубликат номера — следом отдельное предупреждение, туда же, куда ушла карточка
-  if (dup) await sendAll(client, sent.map((m) => m.channelId), { embeds: [duplicateEmbed(getComplaint(t.id))] });
+  if (dup) await sendAll(client, sent.map((m) => m.channelId), { embeds: [duplicateEmbed(getComplaint(t.id))] }, { kind: 'dup', ref: t.id });
   // возможные основания для отказа (ст. 6 Регламента) — отдельной карточкой ниже, в фоне: проверка с ИИ идёт несколько секунд
   queueGrounds(getComplaint(t.id), () => refreshMessage(client, getComplaint(t.id)));
+}
+
+/* ---------- тема изменилась на форуме: исправили название (номер), поставили метку ---------- */
+const DUP_TITLE = '⚠️ Дубликат номера жалобы!';
+/**
+ * Убрать предупреждение «Дубликат номера» под карточкой. Отправленные до 11.11.2026 бот не запоминал —
+ * их ищем среди сообщений сразу после карточки.
+ */
+async function removeDupWarning(client, c, oldNumber) {
+  await deleteAll(client, 'dup', c.thread_id);
+  const cards = [...mirrorsOf('complaint', c.thread_id)];
+  if (c.message_id && complaintChannels()[0] && !cards.some((m) => m.message_id === c.message_id)) {
+    cards.push({ channel_id: complaintChannels()[0], message_id: c.message_id });
+  }
+  for (const m of cards) {
+    try {
+      const ch = await client.channels.fetch(m.channel_id);
+      const after = await ch.messages.fetch({ after: m.message_id, limit: 15 });
+      const warn = after.filter((x) => x.author.id === client.user.id && x.embeds[0]?.title === DUP_TITLE
+        && (x.embeds[0]?.description ?? '').includes(`№${oldNumber ?? '?'}**`));
+      // ближайшее к карточке — её предупреждение
+      const own = [...warn.values()].sort((a, b) => a.createdTimestamp - b.createdTimestamp)[0];
+      if (own) await own.delete();
+    } catch { /* нет доступа или уже удалено */ }
+  }
+}
+
+/** Пересчитать «дубликат» у открытых жалоб с номером number; изменилось — карточка и предупреждение тоже */
+async function recheckDuplicates(client, number, oldNumbers = {}) {
+  if (!number) return;
+  for (const c of db.prepare(`SELECT * FROM complaints WHERE number=? AND status IN ('new','assigned','accepted')`).all(number)) {
+    const dup = isDuplicate(c.number, c.thread_id, c.applicant) ? 1 : 0;
+    if (dup === c.duplicate) continue;
+    db.prepare('UPDATE complaints SET duplicate=? WHERE thread_id=?').run(dup, c.thread_id);
+    const f = getComplaint(c.thread_id);
+    if (!dup) await removeDupWarning(client, f, oldNumbers[c.thread_id] ?? c.number);
+    else {
+      const chs = mirrorsOf('complaint', c.thread_id).map((m) => m.channel_id);
+      await sendAll(client, chs.length ? chs : complaintChannels().slice(0, 1), { embeds: [duplicateEmbed(f)] }, { kind: 'dup', ref: c.thread_id });
+    }
+    await refreshMessage(client, f).catch(() => {});
+  }
+}
+
+/**
+ * Тема из списка раздела (или открытая напрямую): название, метка и закрытие на форуме.
+ * Название поменяли (исправили номер, «в» → «ОБРАЩЕНИЕ … №582 …») — новый номер в базе и в карточке,
+ * пересчёт дубликатов и оснований для отказа. Метка или закрытие изменились — перерисовать жалобы,
+ * у которых эта жалоба упомянута как «повторное обращение».
+ */
+export async function syncThread(client, t) {
+  const c = getComplaint(t.id);
+  if (!c || c.status === 'old') return;
+  const label = t.label ?? null;
+  const locked = t.locked ? 1 : 0;
+  const renamed = !!t.title && t.title !== c.title;
+  const marked = label !== (c.forum_label ?? null) || locked !== (c.forum_locked ?? 0);
+  if (!renamed && !marked) return;
+  db.prepare('UPDATE complaints SET forum_label=?, forum_locked=? WHERE thread_id=?').run(label, locked, c.thread_id);
+  if (renamed) {
+    const number = t.number ?? null;
+    console.log(`Жалоба ${c.thread_id}: название на форуме изменено («${c.title}» → «${t.title}»)`);
+    db.prepare('UPDATE complaints SET title=?, number=?, applicant=COALESCE(applicant, ?) WHERE thread_id=?')
+      .run(t.title, number, applicantFromTitle(t.title), c.thread_id);
+    if (number !== c.number) {
+      console.log(`Жалоба ${c.thread_id}: номер №${c.number ?? '?'} → №${number ?? '?'}`);
+      await recheckDuplicates(client, number, { [c.thread_id]: c.number });
+      await recheckDuplicates(client, c.number); // у второй жалобы со старым номером пометка могла стать лишней
+    }
+    const f = getComplaint(c.thread_id);
+    await refreshMessage(client, f).catch(() => {});
+    // заголовок входит в проверку «а» — проверить заново
+    if (['new', 'assigned', 'accepted'].includes(f.status)) queueGrounds(f, () => refreshMessage(client, getComplaint(f.thread_id)), true);
+  }
+  if (marked || renamed) await refreshRepeatDependents(client, c.thread_id);
+}
+
+/** Перерисовать карточки, где жалоба tid упомянута как «повторное обращение» (её закрыли, отклонили, изменили) */
+export async function refreshRepeatDependents(client, tid) {
+  for (const d of repeatDependents(tid)) await refreshMessage(client, d).catch(() => {});
 }
 
 /** При первом запуске свежие жалобы без ответа (моложе срока ответа) всё равно публикуются */
@@ -651,6 +743,10 @@ export async function poll(client, forumUrl) {
 
     if (!complaintChannels().length) return 0; // канал не настроен — отметку не двигаем, после /setup жалобы догонятся
     const known = db.prepare('SELECT 1 FROM complaints WHERE thread_id=?');
+    // уже известные темы: исправленное название (номер), метка на форуме
+    for (const t of threads) {
+      if (known.get(t.id)) await syncThread(client, t).catch((e) => console.error(`тема ${t.id}:`, e.message));
+    }
     const base = baselineTs();
     const fresh = threads.filter((t) => !t.locked && t.createdTs > base && !known.get(t.id)).sort((a, b) => a.id - b.id);
     if (fresh.length) {

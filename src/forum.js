@@ -107,7 +107,9 @@ export async function fetchComplaintDetails(url) {
     ?? /(?:^|\n)\s*От\s+([^\n]{3,80})/.exec(text)
     ?? /(?:^|[\s.])Я,\s*([^,\n]{3,60}),/.exec(text);
   return {
-    violator: v ? v[1].replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 400) || null : violatorFromText(text),
+    violator: v ? v[1].replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim()
+      // вторая подпись внутри пункта: «Имя и фамилия: Noiz DeLamonte.» → «Noiz DeLamonte.»
+      .replace(/^(?:[^:]{0,40}(?:имя|фамили|фио|name|ник)[^:]{0,40}):\s*/i, '').slice(0, 400) || null : violatorFromText(text),
     applicant: a ? applicantName(a[1]) : null,
   };
 }
@@ -226,6 +228,7 @@ export async function fetchThreadState(url) {
   if (!posts) throw new Error('тема не найдена или недоступна');
   return {
     locked: $('.blockStatus-message--locked').length > 0,
+    label: $('h1.p-title-value .label').first().text().replace(/\s+/g, ' ').trim() || null,
     replies: Math.max(0, posts - 1) + ($('.pageNav-page').length ? 1 : 0),
   };
 }
@@ -252,6 +255,8 @@ export function parseThreads(html) {
       createdTs: ts,
       replies: parseInt($el.find('.structItem-cell--meta dd').first().text().replace(/\D/g, ''), 10) || 0,
       locked: $el.hasClass('is-locked'),
+      // метка темы на форуме: «На рассмотрении», «Рассмотрено», «Отказано»…
+      label: $el.find('.structItem-title .label').first().text().replace(/\s+/g, ' ').trim() || null,
     });
   });
   return out;

@@ -276,12 +276,12 @@ function hierarchyView(selected = null, msg = '') {
   const rows = [...nav('hierarchy')];
   if (all.length) rows.push(row(pick));
   if (sel) {
-    const others = all.filter((r) => r.id !== sel.id).slice(0, 25);
+    const others = all.slice(0, 25); // вместе со своей должностью: прокурор → прокурора
     const targets = new Set(targetsOf(sel.id));
     if (others.length) {
       rows.push(row(new StringSelectMenuBuilder().setCustomId(`set:h:rev:${sel.id}`).setPlaceholder('Рассматривает жалобы на… (отметьте)')
         .setMinValues(0).setMaxValues(others.length)
-        .addOptions(others.map((r) => ({ label: r.name.slice(0, 100), value: String(r.id), default: targets.has(r.id) })))));
+        .addOptions(others.map((r) => ({ label: `${r.name}${r.id === sel.id ? ' (своя должность)' : ''}`.slice(0, 100), value: String(r.id), default: targets.has(r.id) })))));
     }
     rows.push(row(btn(`set:h:kw:${sel.id}`, 'Изменить слова'), btn(`set:h:up:${sel.id}`, '↑ Выше'), btn(`set:h:down:${sel.id}`, '↓ Ниже'),
       btn(`set:h:del:${sel.id}`, 'Удалить', ButtonStyle.Danger)));
