@@ -804,12 +804,38 @@ export const lastCatchup = () => {
  * Публикует жалобу по номеру, если бот её пропустил (например, она появилась до первого запуска бота).
  * Ищет на первых 3 страницах раздела. Возвращает текст результата.
  */
-export async function publishByNumber(client, forumUrl, number) {
+/**
+ * Открыть закрытую в боте жалобу заново: «В работе» у того же исполнителя (без исполнителя — ждёт назначения).
+ * Итог и ссылка на ответ стираются, сроки прежние; просрочки, о которых уже писали, повторно не приходят.
+ */
+async function reopenComplaint(client, c, byId) {
+  db.prepare(`UPDATE complaints SET status=?, result=NULL, close_url=NULL, closed_ts=NULL WHERE thread_id=?`)
+    .run(c.assignee_id ? 'accepted' : 'new', c.thread_id);
+  const f = getComplaint(c.thread_id);
+  console.log(`Жалоба №${c.number} (${c.thread_id}) открыта заново — ${byId}; была: ${RESULTS[c.result] ?? 'закрыта'}`);
+  await refreshMessage(client, f); // закрытая карточка снова с кнопками; удалённую — публикует заново
+  await refreshRepeatDependents(client, f.thread_id);
+  return f;
+}
+
+export async function publishByNumber(client, forumUrl, number, byId = null) {
   const chIds = complaintChannels();
   if (!chIds.length) return 'Канал жалоб не настроен: `/setup panel:Жалобы`.';
-  const t = (await fetchThreads(forumUrl, 3)).find((x) => x.number === number);
-  if (!t) return `Жалоба №${number} не найдена на первых 3 страницах форума.`;
-  const row = getComplaint(t.id);
+  // закрытая в боте жалоба с этим номером — открыть заново (последняя закрытая, если номер повторялся)
+  const closed = db.prepare(`SELECT * FROM complaints WHERE number=? AND status='closed' ORDER BY closed_ts DESC`).all(number);
+  const openSame = db.prepare(`SELECT * FROM complaints WHERE number=? AND status IN ('new','assigned','accepted')`).get(number);
+  if (closed.length && !openSame) {
+    const f = await reopenComplaint(client, closed[0], byId);
+    const url = messageUrl(client, 'complaint', f.thread_id);
+    return `🔓 Жалоба №${number} открыта заново — ${f.assignee_id ? `в работе у <@${f.assignee_id}>` : 'ждёт назначения'}.` +
+      `\nБыла закрыта как «${RESULTS[closed[0].result] ?? 'закрыта'}»; сроки прежние, продлить — в «Инфо».` +
+      (url ? `\n[Карточка](${url})` : '') +
+      (closed.length > 1 ? `\n⚠️ Закрытых жалоб с этим номером ${closed.length} — открыта последняя закрытая: [тема](${f.url}).` : '');
+  }
+  // жалоба с этим номером уже открыта в боте — форум не ищем (она могла уйти дальше 3-й страницы)
+  const t = openSame ? null : (await fetchThreads(forumUrl, 3)).find((x) => x.number === number);
+  if (!openSame && !t) return `Жалоба №${number} не найдена на первых 3 страницах форума.`;
+  const row = openSame ?? getComplaint(t.id);
   if (row && row.status !== 'old') {
     // открытая жалоба, чью карточку удалили из канала, — вернуть карточку
     const before = mirrorsOf('complaint', row.thread_id).map((m) => m.message_id).join();
