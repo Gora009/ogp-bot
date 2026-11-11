@@ -55,7 +55,7 @@ const list = [
   { name: 'clear_all_dm', description: 'Удалить все ЛС сообщения, которые бот когда-либо отправлял' },
   {
     name: 'force_parse', description: 'Принудительный парсинг форума',
-    options: [str('number', 'Опубликовать пропущенную жалобу по номеру (необязательно)', false, { max_length: 10 })],
+    options: [str('number', 'Номер жалобы: опубликовать пропущенную или открыть заново закрытую', false, { max_length: 10 })],
   },
   { name: 'debug_forum', description: 'Отладка парсера форума' },
   { name: 'check_deadlines', description: 'Принудительная проверка просроченных дедлайнов' },

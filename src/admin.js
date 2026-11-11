@@ -425,7 +425,7 @@ const STATUS_NAMES = { old: '⏭️ пропущена (была на форум
 export async function forceParse(client, i) {
   await i.deferReply(EPH);
   const number = i.options.getString('number')?.replace(/\D/g, '');
-  if (number) return i.editReply(await publishByNumber(client, FORUM_URL, number));
+  if (number) return i.editReply(await publishByNumber(client, FORUM_URL, number, i.user.id));
 
   const n = await poll(client, FORUM_URL);
   // последние темы форума и что с ними в боте — видно, если какую-то жалобу бот пропустил
