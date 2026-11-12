@@ -10,7 +10,7 @@ import { accusedIds } from './restricted.js';
 import { rankById, rankOfMember, rankOfText, ranks, reviewersOf } from './hierarchy.js';
 import { conf } from './config.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
-import { deleteAll, destinations, editAll, messageUrl, mirrorsOf, sendAll } from './mirror.js';
+import { deleteAll, destinations, editAll, messageUrl, mirrorByMessage, mirrorsOf, sendAll } from './mirror.js';
 import { groundsEmbed, groundsOf, queueGrounds, repeatDependents } from './grounds.js';
 import { C, COLOR, EPH, displayNameOf, listProsecutors, msk, nameAndTag, nowTs, safeText, sendDM, stamp } from './util.js';
 
@@ -393,8 +393,17 @@ const CHANGES = new Set(['sel', 'auto', 'acc', 'cm', 'xm']);
 
 export async function handleComponent(client, i) {
   const [, action, tid] = i.customId.split(':');
-  await handleComplaint(client, i);
-  if (CHANGES.has(action)) await refreshMessage(client, getComplaint(Number(tid)), i.message?.id).catch(() => {});
+  let failed = false;
+  try {
+    await handleComplaint(client, i);
+  } catch (e) {
+    failed = true;
+    throw e;
+  } finally {
+    // жалобу уже изменили в базе, а ответ на нажатие сорвался (Discord не дождался — «Unknown interaction»):
+    // тогда правим и ту карточку, на которой нажали, иначе она остаётся с кнопками у закрытой жалобы
+    if (CHANGES.has(action)) await refreshMessage(client, getComplaint(Number(tid)), failed ? null : i.message?.id).catch(() => {});
+  }
 }
 
 /**
@@ -406,6 +415,8 @@ function alreadyClosed(i, c) {
   if (i.isFromMessage?.() && i.message && isAlertMessage(i.message.id)) {
     return i.update({ embeds: [complaintEmbed(c)], components: [] });
   }
+  // карточка в канале жалоб осталась с кнопками (когда-то не обновилась) — показываем на ней итог
+  if (i.isFromMessage?.() && isComplaintCard(i.message?.id, c)) return i.update(messagePayload(c));
   return i.reply({ content: 'Жалоба уже закрыта.', ...EPH });
 }
 
@@ -779,6 +790,34 @@ export async function refreshOpenCards(client) {
   for (const c of db.prepare(`SELECT * FROM complaints WHERE status IN ('new','assigned','accepted') AND message_id IS NOT NULL`).all()) {
     await refreshMessage(client, c).catch(() => {});
   }
+}
+
+/**
+ * Карточки закрытых жалоб, которые остались с кнопками: закрытие прошло, а правка карточки сорвалась
+ * (сбой сети, Discord не дождался ответа). Просматривает последние сообщения каналов жалоб — при запуске бота.
+ */
+export async function healClosedCards(client, perChannel = 500) {
+  let fixed = 0;
+  for (const chId of complaintChannels()) {
+    const ch = await client.channels.fetch(chId).catch(() => null);
+    if (!ch?.messages) continue;
+    let before;
+    for (let seen = 0; seen < perChannel; seen += 100) {
+      const batch = await ch.messages.fetch({ limit: 100, ...(before ? { before } : {}) }).catch(() => null);
+      if (!batch?.size) break;
+      before = batch.last().id;
+      for (const m of batch.values()) {
+        if (m.author.id !== client.user.id || !m.components.length) continue;
+        const ref = mirrorByMessage(m.id);
+        const c = ref?.kind === 'complaint' ? getComplaint(Number(ref.ref))
+          : db.prepare('SELECT * FROM complaints WHERE message_id=?').get(m.id);
+        if (c?.status !== 'closed') continue;
+        await m.edit(messagePayload(c)).then(() => { fixed++; }).catch((e) => console.error(`карточка №${c.number}: ${e.message}`));
+      }
+    }
+  }
+  if (fixed) console.log(`Исправлено карточек закрытых жалоб, оставшихся с кнопками: ${fixed}`);
+  return fixed;
 }
 
 /** Для уже опубликованных жалоб без имени заявителя: берём его из текста жалобы и обновляем карточки */
