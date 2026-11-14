@@ -29,7 +29,8 @@ export async function syncPeople(client) {
       rememberName(m);
       const rank = rankOfMember(m);
       if (isProsecutorMember(m) || (rank && !m.user.bot)) {
-        pros.set(m.id, { name: m.displayName, senior: isSeniorMember(m) ? 1 : 0, position: rank?.name ?? positionOf(m), rank: rank?.id ?? null, leave: hasLeaveRole(m) ? 1 : 0 });
+        pros.set(m.id, { name: m.displayName, senior: isSeniorMember(m) ? 1 : 0, position: rank?.name ?? positionOf(m), rank: rank?.id ?? null, leave: hasLeaveRole(m) ? 1 : 0,
+          takes: isProsecutorMember(m) ? 1 : 0 }); // жалобы — только с правом «Прокурор» или старшему составу
       }
       if (isJudgeMember(m)) judges.set(m.id, m.displayName);
     }
@@ -38,10 +39,10 @@ export async function syncPeople(client) {
   let removed = 0;
   // права «Прокурор» ещё никому не выданы — базу не трогаем, чтобы не стереть её по ошибке
   if (hasRulesFor('prosecutor') || hasRulesFor('senior') || hasRulesFor('approve') || hasRulesFor('full')) {
-    const up = db.prepare(`INSERT INTO prosecutors(user_id,name,senior,position,rank_id,on_leave) VALUES(?,?,?,?,?,?)
+    const up = db.prepare(`INSERT INTO prosecutors(user_id,name,senior,position,rank_id,on_leave,takes) VALUES(?,?,?,?,?,?,?)
                            ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, senior=excluded.senior, position=excluded.position,
-                           rank_id=excluded.rank_id, on_leave=excluded.on_leave`);
-    for (const [id, p] of pros) up.run(id, p.name, p.senior, p.position, p.rank, p.leave);
+                           rank_id=excluded.rank_id, on_leave=excluded.on_leave, takes=excluded.takes`);
+    for (const [id, p] of pros) up.run(id, p.name, p.senior, p.position, p.rank, p.leave, p.takes);
     for (const r of db.prepare('SELECT user_id FROM prosecutors').all()) {
       if (!pros.has(r.user_id)) { db.prepare('DELETE FROM prosecutors WHERE user_id=?').run(r.user_id); removed++; }
     }
@@ -51,7 +52,7 @@ export async function syncPeople(client) {
     const ins = db.prepare('INSERT INTO judges(user_id,name) VALUES(?,?)');
     for (const [id, name] of judges) ins.run(id, name);
   }
-  return { prosecutors: pros.size, seniors: [...pros.values()].filter((p) => p.senior).length, judges: judges.size, removed };
+  return { prosecutors: [...pros.values()].filter((p) => p.takes).length, noComplaints: [...pros.values()].filter((p) => !p.takes).length, seniors: [...pros.values()].filter((p) => p.senior).length, judges: judges.size, removed };
 }
 
 /** Одна сверка за раз; повторные запросы за 3 секунды склеиваются в одну */

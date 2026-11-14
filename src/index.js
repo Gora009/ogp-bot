@@ -238,7 +238,7 @@ function boot(useMembers) {
       loop('vacation-role', 60_000, () => vac.syncVacationRole(client));
       loop('people', 30 * 60_000, async () => {
         const r = await syncPeople(client);
-        if (r) console.log(`Сверка по ролям: прокуроров ${r.prosecutors} (старший состав ${r.seniors}), судей ${r.judges}` + (r.removed ? `, убрано ${r.removed}` : ''));
+        if (r) console.log(`Сверка по ролям: прокуроров ${r.prosecutors} (старший состав ${r.seniors}), судей ${r.judges}` + (r.removed ? `, убрано ${r.removed}` : '') + (r.noComplaints ? `, без жалоб (нет права «Прокурор»): ${r.noComplaints}` : ''));
       });
     }
     loop('mentoring', 60_000, () => mnt.checkMentoring(client));

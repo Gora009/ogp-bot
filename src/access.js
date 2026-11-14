@@ -157,18 +157,21 @@ export const hasLeaveRole = (m) => [...(m?.roles?.cache?.values?.() ?? [])]
 export function syncProsecutorRecord(member) {
   if (!member?.roles?.cache || member.user?.bot) return;
   const senior = isSeniorMember(member) ? 1 : 0;
-  const row = db.prepare('SELECT name, senior, position, rank_id, on_leave FROM prosecutors WHERE user_id=?').get(member.id);
+  const row = db.prepare('SELECT name, senior, position, rank_id, on_leave, takes FROM prosecutors WHERE user_id=?').get(member.id);
   const leave = hasLeaveRole(member) ? 1 : 0;
   const rank = rankOfMember(member);
-  if (senior || memberHas(member, 'prosecutor') || rank) {
+  // получает жалобы — только с правом «Прокурор» (/settings → Доступ) или старший состав.
+  // Должность из иерархии сама по себе жалоб не даёт: роль «Помощник прокурора» с снятым правом «Прокурор» в списке, но без жалоб
+  const takes = senior || memberHas(member, 'prosecutor') ? 1 : 0;
+  if (takes || rank) {
     const name = member.displayName ?? member.user?.username ?? member.id;
     // должность — из иерархии (/settings → Иерархия), иначе по правилам ролей
     const position = rank?.name ?? positionOf(member);
     const rankId = rank?.id ?? null;
-    if (!row || row.name !== name || row.senior !== senior || row.position !== position || row.rank_id !== rankId || row.on_leave !== leave) {
-      db.prepare(`INSERT INTO prosecutors(user_id,name,senior,position,rank_id,on_leave) VALUES(?,?,?,?,?,?)
+    if (!row || row.name !== name || row.senior !== senior || row.position !== position || row.rank_id !== rankId || row.on_leave !== leave || row.takes !== takes) {
+      db.prepare(`INSERT INTO prosecutors(user_id,name,senior,position,rank_id,on_leave,takes) VALUES(?,?,?,?,?,?,?)
                   ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, senior=excluded.senior, position=excluded.position,
-                  rank_id=excluded.rank_id, on_leave=excluded.on_leave`).run(member.id, name, senior, position, rankId, leave);
+                  rank_id=excluded.rank_id, on_leave=excluded.on_leave, takes=excluded.takes`).run(member.id, name, senior, position, rankId, leave, takes);
     }
   } else if (row && hasRulesFor('prosecutor')) {
     db.prepare('DELETE FROM prosecutors WHERE user_id=?').run(member.id);
