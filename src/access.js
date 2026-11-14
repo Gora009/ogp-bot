@@ -14,7 +14,7 @@ export const PERMS = {
   staff: ['Управление сотрудниками', '/check_members, /invite_missing, /clear_all_dm'],
   monitor: ['Мониторинг и дедлайны', 'Продление дедлайнов, закрытие просроченных жалоб, /force_parse, /debug_forum, /check_deadlines'],
   approve: ['Одобрение заявок', 'Отпуска и увольнения, /cancel_vacation, чужие жалобы. Упоминается в новых заявках'],
-  assign: ['Распределение жалоб', 'Назначение и переназначение жалоб'],
+  assign: ['Распределение жалоб', 'Назначение и переназначение жалоб, /force_parse number: (пропущенная или закрытая жалоба)'],
   case_review: ['Рассмотрение дел', 'Решения по уголовным делам и просмотр всех дел. Пока не выдано — рассматривает старший состав и «Одобрение заявок»'],
   judge: ['Судья', 'Решения по уголовным делам'],
   prosecutor: ['Прокурор', 'Получает жалобы'],
@@ -39,6 +39,15 @@ export const COMMAND_PERMS = {
   curators: 'mentoring',
   distribution: 'assign', settings: 'setup', profile: 'senior',
 };
+
+/**
+ * Второе право, которого тоже хватает для команды в определённом виде:
+ * /force_parse number: (опубликовать пропущенную или открыть заново закрытую жалобу) — и «Распределение жалоб».
+ */
+export function altPermOf(i) {
+  if (i.commandName === 'force_parse' && i.options?.getString?.('number')) return 'assign';
+  return null;
+}
 
 /** Всегда имеют полный доступ: ADMIN_USER_IDS из .env и владелец(цы) приложения (добавляются при старте) */
 export const trustedUsers = new Set((cfg('ADMIN_USER_IDS') || '').split(',').map((x) => x.trim()).filter(Boolean));
