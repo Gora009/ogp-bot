@@ -163,7 +163,7 @@ export function infoEmbed(c) {
  * и тех, кому распределение выключено (/distribution off)
  */
 const candidatesOf = (c) => listProsecutors({ exclude: [...accusedIds(c?.violator), ...offFor(c)] })
-  .filter((p) => fitsRank(c, p.rank_id));
+  .filter((p) => p.takes && fitsRank(c, p.rank_id));
 /**
  * Кому из «распределение выключено» эту жалобу всё же можно дать: если её больше некому рассматривать
  * (жалоба на Первого ЗГП — только ГП, а ГП выключил себе распределение), выключение не действует.
@@ -172,7 +172,7 @@ function offFor(c) {
   const off = assignOff();
   if (!off.size) return off;
   const accused = new Set(accusedIds(c?.violator));
-  const others = listProsecutors().some((p) => !off.has(p.user_id) && !accused.has(p.user_id) && fitsRank(c, p.rank_id));
+  const others = listProsecutors().some((p) => p.takes && !off.has(p.user_id) && !accused.has(p.user_id) && fitsRank(c, p.rank_id));
   return others ? off : new Set();
 }
 
@@ -306,7 +306,8 @@ export function pickAuto(c = null, exclude = []) {
   const skip = new Set([...accusedIds(c?.violator), ...exclude, ...offFor(c)]);
   const rows = db.prepare(`
     SELECT p.user_id, p.senior, p.rank_id FROM prosecutors p
-    WHERE p.on_leave=0 -- роль «Отпуск», выданная вручную, тоже считается отпуском
+    WHERE p.takes=1 -- право «Прокурор» или старший состав (должность из иерархии сама жалоб не даёт)
+      AND p.on_leave=0 -- роль «Отпуск», выданная вручную, тоже считается отпуском
       AND NOT EXISTS (SELECT 1 FROM vacations v WHERE v.user_id=p.user_id AND v.status='approved'
                       AND v.start_ts<=? AND v.end_ts>=?)
     -- старший состав — в последнюю очередь: сначала прокуроры, и только если подходящих нет — СС
@@ -320,6 +321,9 @@ export function pickAuto(c = null, exclude = []) {
 function ineligible(c, userId) {
   if (accusedIds(c.violator).includes(userId)) return 'Нельзя назначить жалобу на самого обвиняемого.';
   if (offFor(c).has(userId)) return '⏸ Этому сотруднику распределение жалоб выключено.';
+  if (!db.prepare('SELECT takes FROM prosecutors WHERE user_id=?').get(userId)?.takes) {
+    return '⛔ Этот сотрудник не получает жалобы: у его роли нет права «Прокурор» (/settings → Доступ).';
+  }
   if (!fitsRank(c, db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(userId)?.rank_id)) {
     return `🔒 Эту жалобу рассматривают: ${reviewerNames(c).join(', ') || '—'}.`;
   }
