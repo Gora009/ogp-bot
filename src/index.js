@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Client, GatewayIntentBits, MessageFlags, MessageFlagsBitField } from 'discord.js';
 import {
-  COMMAND_PERMS, can, denyText, setAccessChangeHook, setAccessClient, syncProsecutorRecord, trustedUsers,
+  COMMAND_PERMS, altPermOf, can, denyText, setAccessChangeHook, setAccessClient, syncProsecutorRecord, trustedUsers,
 } from './access.js';
 import { installPeopleSync, scheduleSync, syncPeople } from './people.js';
 import { initAllowedGuilds, isAllowedGuild, leaveIfForeign } from './guard.js';
@@ -179,7 +179,8 @@ async function route(client, i) {
   if (i.isAutocomplete()) return i.respond([]).catch(() => {});
   if (i.isChatInputCommand()) {
     const need = COMMAND_PERMS[i.commandName];
-    if (need && !can(i, need)) return i.reply({ content: denyText(i.commandName, need), plain: true, ...EPH });
+    const alt = altPermOf(i); // например, /force_parse number: — ещё и «Распределение жалоб»
+    if (need && !can(i, need) && !(alt && can(i, alt))) return i.reply({ content: denyText(i.commandName, need), plain: true, ...EPH });
     return Object.hasOwn(commandHandlers, i.commandName) ? commandHandlers[i.commandName](client, i) : undefined;
   }
   const prefix = (i.customId ?? '').split(':')[0];
