@@ -373,6 +373,17 @@ async function repostCard(client, f) {
   if (sent[0]) db.prepare('UPDATE complaints SET message_id=? WHERE thread_id=?').run(sent[0].id, f.thread_id);
   await linkAssignDM(client, f.thread_id);
 }
+/** Переназначить: новому исполнителю ЛС, прежнему — «переназначена», старая карточка удаляется, новая — в канал */
+export async function reassign(client, c, target, auto = false) {
+  const f = assign(client, c, target, auto);
+  await deleteAll(client, 'complaint', c.thread_id);
+  if (c.message_id) { // карточка, отправленная до синхронизации серверов
+    const ch = await client.channels.fetch(complaintChannels()[0]).catch(() => null);
+    await ch?.messages.delete(c.message_id).catch(() => {});
+  }
+  await repostCard(client, f);
+  return f;
+}
 
 /* ---------- обработчики ---------- */
 const canAct = (i, c) => i.user.id === c.assignee_id || isLeader(i);
