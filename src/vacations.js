@@ -9,6 +9,7 @@ import {
 import { can, isLeader, roleIdsWith } from './access.js';
 import { destinations, editAll, mirrorsOf, pingIn, sendAll } from './mirror.js';
 import { conf } from './config.js';
+import { rankById, rankOfMember } from './hierarchy.js';
 
 export const VAC_STATUS = { pending: '⏳ На рассмотрении', approved: '✅ Одобрен', rejected: '❌ Отклонён', cancelled: '🚫 Отменён' };
 const range = (v) => `${mskDate(v.start_ts)} — ${mskDate(v.end_ts)}`;
@@ -161,6 +162,48 @@ async function cancelVac(client, v, byId) {
   return f;
 }
 
+/** Вернуть ошибочно отменённый отпуск: снова «одобрен» тем же руководителем, карточка — с кнопкой «Отменить отпуск» */
+export async function restoreVacation(client, id) {
+  const v = getVac(id);
+  if (!v || v.status !== 'cancelled' || !v.decided_by) return null;
+  db.prepare(`UPDATE vacations SET status='approved', cancelled_by=NULL, cancelled_ts=NULL WHERE id=?`).run(id);
+  const f = getVac(id);
+  await updateCards(client, f, { embeds: [decidedEmbed(f)], components: cancelRow(f) });
+  await syncVacationRole(client).catch(() => {});
+  console.log(`Отпуск №${id} восстановлен (был отменён ${v.cancelled_by})`);
+  return f;
+}
+
+/* ---------- кто кого может: по иерархии (/settings → Иерархия, выше — старше) ---------- */
+/** Место должности: 1 — ГП, 2 — Первый ЗГП…; без должности — самое низкое */
+const placeOf = (rankId) => rankById(rankId)?.sort ?? Infinity;
+const placeOfUser = (userId) => placeOf(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(userId)?.rank_id);
+const placeOfMember = (i) => placeOf(rankOfMember(i.member)?.id ?? db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(i.user.id)?.rank_id);
+const nameOfPlace = (userId) => rankById(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(userId)?.rank_id)?.name;
+
+/** Рассмотреть заявку (одобрить / отклонить) — только старше сотрудника по должности; ГП — любую */
+function decideDenied(i, v) {
+  if (can(i, 'full')) return null;
+  if (placeOfMember(i) < placeOfUser(v.user_id)) return null;
+  return `⛔ Заявку ${nameOfPlace(v.user_id) ? `${nameOfPlace(v.user_id)} ` : ''}рассматривает руководство выше по должности.`;
+}
+
+/**
+ * Отменить чужой отпуск: сам одобривший или тот, кто старше и сотрудника, и одобрившего (ГП — любой).
+ * Так СГП не отменит отпуск, одобренный ЗГП, и равный по должности не отменит решение коллеги.
+ */
+function cancelDenied(i, v) {
+  if (v.user_id === i.user.id || can(i, 'full')) return null;
+  if (!isLeader(i)) return '⛔ Нет прав: отменить отпуск может только сам сотрудник или руководство.';
+  const me = placeOfMember(i);
+  if (!(me < placeOfUser(v.user_id))) return '⛔ Отменить этот отпуск может только руководство выше сотрудника по должности.';
+  if (v.status === 'approved' && v.decided_by && v.decided_by !== i.user.id && !(me < placeOfUser(v.decided_by))) {
+    return `⛔ Отпуск одобрил <@${v.decided_by}>${nameOfPlace(v.decided_by) ? ` (${nameOfPlace(v.decided_by)})` : ''} — ` +
+      'отменить его может он сам или руководство выше по должности.';
+  }
+  return null;
+}
+
 /* ---------- роутер кнопок и форм ---------- */
 export async function handleVac(client, i) {
   const [, action, id] = i.customId.split(':');
@@ -173,8 +216,9 @@ export async function handleVac(client, i) {
     if (!v || !['pending', 'approved'].includes(v.status)) {
       return action === 'cx' ? i.update({ components: [] }) : i.update(myView(i.user.id, 'Этот отпуск уже не действует.'));
     }
-    // отменить может только тот, кто взял отпуск, и руководство
-    if (v.user_id !== i.user.id && !isLeader(i)) return i.reply({ content: '⛔ Нет прав: отменить отпуск может только сам сотрудник или руководство.', ...EPH });
+    // отменить может сам сотрудник, одобривший или руководство выше по должности
+    const why = cancelDenied(i, v);
+    if (why) return i.reply({ content: why, ...EPH });
     await i.deferUpdate();
     const f = await cancelVac(client, v, i.user.id);
     if (action === 'mcx') return i.editReply(myView(i.user.id, `Отпуск ${range(f)} отменён.`));
@@ -186,6 +230,8 @@ export async function handleVac(client, i) {
   if (!v || v.status !== 'pending') return i.update({ components: [] });
   // свою заявку одобряет или отклоняет другой руководитель (кроме ГП — над ним никого нет)
   if (v.user_id === i.user.id && !can(i, 'full')) return i.reply({ content: '⛔ Свою заявку нельзя рассмотреть самому.', ...EPH });
+  const why = decideDenied(i, v);
+  if (why) return i.reply({ content: why, ...EPH });
 
   if (action === 'ok') {
     db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, channel_id=?, message_id=? WHERE id=?`)
@@ -230,9 +276,13 @@ export async function cancelVacation(client, i) {
   const u = i.options.getUser('user');
   const list = db.prepare(`SELECT * FROM vacations WHERE user_id=? AND status IN ('approved','pending') AND end_ts>=?`).all(u.id, nowTs());
   if (!list.length) return i.reply({ content: 'У сотрудника нет активных отпусков.', ...EPH });
+  const denied = list.map((v) => cancelDenied(i, v)).filter(Boolean);
+  const allowed = list.filter((v) => !cancelDenied(i, v));
+  if (!allowed.length) return i.reply({ content: denied[0], ...EPH });
   await i.deferReply(EPH);
-  for (const v of list) await cancelVac(client, v, i.user.id);
-  return i.editReply(`Отпуск сотрудника <@${u.id}> отменён (записей: ${list.length}).`);
+  for (const v of allowed) await cancelVac(client, v, i.user.id);
+  return i.editReply(`Отпуск сотрудника <@${u.id}> отменён (записей: ${allowed.length}).` +
+    (denied.length ? `\nНе отменено (${denied.length}): ${denied[0]}` : ''));
 }
 
 /* ---------- роль «Отпуск»: выдаётся в день начала, снимается по окончании ---------- */
