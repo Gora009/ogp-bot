@@ -86,19 +86,22 @@ const addModal = (menteeId, reqId = null) =>
 
 /* ---------- панель ---------- */
 export const mentoringPanelPayload = () => ({
+  // три колонки растягивают карточку на всю ширину, кнопки — в два ряда: так они не шире карточки
   embeds: [new EmbedBuilder().setColor(C.info).setTitle('🎓 Кураторство')
-    .setDescription([
-      '**Запросить куратора** — заявка уйдёт кураторам, один из них возьмёт вас.',
-      '**Назначить куратора** — СГП, ЗГП и ГП.',
-      `Срок кураторства по умолчанию — ${DEFAULT_DAYS} дня.`,
-    ].join('\n'))
+    .setDescription('Кураторы для новых сотрудников и контроль сроков.')
+    .addFields(
+      { name: '🙋 Запросить', value: 'Заявка уйдёт кураторам', inline: true },
+      { name: '🎓 Назначить', value: 'СГП, ЗГП и ГП', inline: true },
+      { name: '⏰ Срок', value: `${DEFAULT_DAYS} дня по умолчанию`, inline: true })
     .setFooter({ text: stamp() })],
-  components: [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setEmoji('🙋').setStyle(ButtonStyle.Success),
-    new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setEmoji('🎓').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setEmoji('📋').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setEmoji('👤').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setEmoji('📖').setStyle(ButtonStyle.Secondary))],
+  components: [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setEmoji('🙋').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setEmoji('🎓').setStyle(ButtonStyle.Primary)),
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setEmoji('👤').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setEmoji('📖').setStyle(ButtonStyle.Secondary))],
 });
 
 /* ---------- карточка кураторства ---------- */
