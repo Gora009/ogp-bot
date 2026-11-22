@@ -12,6 +12,8 @@ export const SETUP_PANELS = [
   ['vacations', 'Отпуска и увольнения', 'кнопки заявок и сами заявки руководству'],
   ['cases_gov', 'Дела (Правительство)', 'кнопка «Запросить дело» для сотрудников Правительства'],
   ['mentoring', 'Кураторство', 'панель кураторов и карточки кураторств'],
+  ['mentoring_requests', 'Запросы кураторства', 'запросы «нужен куратор» от сотрудников'],
+  ['feedback', 'Обратная связь (форум)', 'предложения и баги бота — темы в канале-форуме'],
   ['overdue', 'Просроченные дедлайны', 'уведомления о просрочках с тегом ответственных'],
   ['dm_blocked', 'Закрытые ЛС', 'кому бот не смог написать в личку'],
   ['gform', 'Google Форма', 'ответы любой Google Формы в этот канал'],
@@ -21,7 +23,7 @@ export const SETUP_PANELS = [
 const PANEL_TYPES = [
   ['complaints', 'Жалобы'], ['case_register', 'Уголовные дела (регистрация)'], ['case_review', 'Дела на проверку'],
   ['case_req_cards', 'Запросы дел'], ['case_request', 'Дела (Правительство)'], ['vacations', 'Отпуска и увольнения'], ['requests', 'Заявки руководству'],
-  ['mentoring', 'Кураторство'], ['mentoring_cards', 'Кураторство (карточки)'], ['overdue', 'Просроченные дедлайны'], ['dm_blocked', 'Закрытые ЛС'],
+  ['mentoring', 'Кураторство'], ['mentoring_cards', 'Кураторство (карточки)'], ['mentoring_requests', 'Запросы кураторства'], ['feedback', 'Обратная связь (форум)'], ['overdue', 'Просроченные дедлайны'], ['dm_blocked', 'Закрытые ЛС'],
 ].map(([value, name]) => ({ name, value }));
 const panelChoices = SETUP_PANELS.map(([value, name]) => ({ name, value })); // коротко, без пояснений — так читается легче
 
@@ -31,7 +33,8 @@ const list = [
     name: 'setup', description: 'Настройка панелей бота',
     options: [
       str('panel', 'Панель', true, { choices: panelChoices }),
-      { name: 'channel', description: 'Канал для панели', type: O.Channel, channel_types: [ChannelType.GuildText], required: true },
+      // форум — для «Обратная связь»
+      { name: 'channel', description: 'Канал для панели', type: O.Channel, channel_types: [ChannelType.GuildText, ChannelType.GuildForum], required: true },
     ],
   },
   { name: 'panels_list', description: 'Показать все зарегистрированные панели' },

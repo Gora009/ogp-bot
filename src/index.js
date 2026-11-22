@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { Client, GatewayIntentBits, MessageFlags, MessageFlagsBitField } from 'discord.js';
+import { Client, GatewayIntentBits, MessageFlags, MessageFlagsBitField, Options } from 'discord.js';
 import {
   COMMAND_PERMS, altPermOf, can, denyText, setAccessChangeHook, setAccessClient, syncProsecutorRecord, trustedUsers,
 } from './access.js';
@@ -14,6 +14,7 @@ import * as cases from './cases.js';
 import * as vac from './vacations.js';
 import * as res from './resign.js';
 import * as mnt from './mentoring.js';
+import { handleFeedback } from './feedback.js';
 import { faq, handleFaq } from './faq.js';
 import { handleSettings, settings } from './settings.js';
 import { handleForm, pollForms } from './forms.js';
@@ -63,7 +64,7 @@ const commandHandlers = {
 /** Кнопки, списки и формы → обработчики по префиксу customId */
 const componentHandlers = {
   c: handleComponent, case: cases.handleCase, faq: handleFaq, mnt: mnt.handleMentoring,
-  res: res.handleResign, vac: vac.handleVac, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm,
+  res: res.handleResign, vac: vac.handleVac, fb: handleFeedback, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm,
 };
 
 /**
@@ -200,6 +201,18 @@ function boot(useMembers) {
     allowedMentions: { parse: ['users', 'roles'], repliedUser: false },
     // зависшее соединение с Discord: по умолчанию 15 с × 4 попытки (до минуты тишины) — ждём меньше и повторяем один раз
     rest: { timeout: 10_000, retries: 1 },
+    // память: бот не читает чат, поэтому сообщения, реакции, эмодзи, стикеры, голос и приглашения в памяти не держим.
+    // Участники и роли — полностью: по ним считаются права и должности.
+    makeCache: Options.cacheWithLimits({
+      ...Options.DefaultMakeCacheSettings,
+      MessageManager: 25, ReactionManager: 0, ReactionUserManager: 0, GuildEmojiManager: 0, GuildStickerManager: 0,
+      VoiceStateManager: 0, StageInstanceManager: 0, GuildInviteManager: 0, GuildScheduledEventManager: 0,
+      AutoModerationRuleManager: 0, ThreadMemberManager: 0, PresenceManager: 0, GuildBanManager: 0,
+    }),
+    sweepers: {
+      ...Options.DefaultSweeperSettings,
+      messages: { interval: 3600, lifetime: 1800 }, // сообщения старше 30 минут — из памяти раз в час
+    },
   });
 
   // добавили на сервер: свой — регистрируем команды, чужой — сразу выходим
