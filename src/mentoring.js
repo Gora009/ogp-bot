@@ -134,6 +134,29 @@ function cardEmbed(m, full = false) {
     .setFooter({ text: `№${m.id} • ${stamp(m.finished_ts ?? m.alert_ts ?? m.started_ts ?? m.created_ts)}` });
 }
 
+/** «Инфо» — как «Инфо» жалобы: по три поля в ряд, все даты отдельно */
+function infoEmbed(m) {
+  const open = OPEN.includes(m.status);
+  const closer = { cancelled: 'Отменил', refused: 'Отказ оформил' }[m.status] ?? 'Завершил';
+  const e = new EmbedBuilder().setColor(C.details).setTitle(`ℹ️ Кураторство №${m.id}`)
+    .setDescription(`**${safeText(m.mentee_name ?? 'Курируемый')}**`)
+    .addFields(
+      { name: 'Куратор', value: `<@${m.mentor_id}>`, inline: true },
+      { name: 'Курируемый', value: `<@${m.mentee_id}>`, inline: true },
+      { name: 'Статус', value: open && m.alert ? (m.alert === 'overdue' ? '⚠️ Срок истёк' : '⚠️ Куратор в отпуске') : STATUS[m.status], inline: true },
+      { name: 'Назначено', value: msk(m.created_ts), inline: true },
+      { name: 'Назначил', value: m.created_by ? `<@${m.created_by}>` : '—', inline: true },
+      { name: 'Срок до', value: msk(m.end_by), inline: true },
+      { name: 'Начало', value: msk(m.started_ts ?? m.created_ts), inline: true },
+      { name: open ? 'Осталось' : 'Закрыто', value: open ? `<t:${m.end_by}:R>` : msk(m.finished_ts), inline: true },
+      { name: open ? '​' : closer, value: open ? '​' : m.closed_by ? `<@${m.closed_by}>` : '—', inline: true });
+  if (m.goal) e.addFields({ name: 'Цель', value: safeText(m.goal).slice(0, 1024) });
+  if (m.refuse_reason) e.addFields({ name: 'Причина отказа', value: safeText(m.refuse_reason).slice(0, 1024) });
+  if (m.cancel_reason) e.addFields({ name: 'Причина отмены', value: safeText(m.cancel_reason).slice(0, 1024) });
+  if (m.result_comment) e.addFields({ name: 'Отзыв куратора', value: safeText(m.result_comment).slice(0, 1024) });
+  return e.setFooter({ text: stamp() });
+}
+
 const btn = (id, label, emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
 function rows(m) {
   if (OPEN.includes(m.status)) {
@@ -501,7 +524,7 @@ export async function handleMentoring(client, i) {
   const m = action === 'pick' ? get(Number(i.values[0])) : get(id);
   if (!m) return i.reply({ content: 'Кураторство не найдено.', ...EPH });
   // подробности — и у закрытого кураторства
-  if (action === 'inf') return i.reply({ embeds: [cardEmbed(m, true)], components: canManage(i) && OPEN.includes(m.status) ? manageRows(m) : [], ...EPH });
+  if (action === 'inf') return i.reply({ embeds: [infoEmbed(m)], components: canManage(i) && OPEN.includes(m.status) ? manageRows(m) : [], ...EPH });
   if (!OPEN.includes(m.status)) {
     // карточка устарела (закрыли, пока она висела) — на карточке показываем итог
     return i.isFromMessage?.() && action !== 'pick' && mirrorsOf('mnt', m.id).some((x) => x.message_id === i.message.id)
@@ -509,7 +532,7 @@ export async function handleMentoring(client, i) {
   }
   if (action === 'mg' || action === 'pick') {
     if (!canManage(i)) return deny(i, 'Управлять кураторствами может руководство.');
-    return i.reply({ embeds: [cardEmbed(m)], components: manageRows(m), ...EPH });
+    return i.reply({ embeds: [infoEmbed(m)], components: manageRows(m), ...EPH });
   }
   if (action === 'exte') return canManage(i) ? i.showModal(extendModal(m)) : deny(i, 'Продлевать сроки может руководство.');
   if (action === 're') return canManage(i) ? i.showModal(reassignModal(m)) : deny(i, 'Переназначать может руководство.');
