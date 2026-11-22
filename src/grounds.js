@@ -248,7 +248,7 @@ export async function checkGrounds(c, preloaded = null) {
 }
 
 /** Сколько невидимых символов добавить в подпись, чтобы карточка была во всю ширину */
-const WIDE = 52;
+const WIDE = 33;
 
 export function groundsEmbed(c, found, ai) {
   const lines = ['a', 'b', 'v', 'g', 'd'].filter((k) => found[k]).map((k) =>
