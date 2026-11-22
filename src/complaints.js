@@ -11,7 +11,7 @@ import { rankById, rankOfMember, rankOfText, ranks, reviewersOf } from './hierar
 import { conf } from './config.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
 import { deleteAll, destinations, editAll, messageUrl, mirrorByMessage, mirrorsOf, sendAll } from './mirror.js';
-import { groundsEmbed, groundsOf, queueGrounds, repeatDependents } from './grounds.js';
+import { groundsEmbed, groundsOf, queueGrounds, recheckForm, repeatDependents } from './grounds.js';
 import { C, COLOR, EPH, displayNameOf, listProsecutors, msk, nameAndTag, nowTs, safeText, sendDM, stamp } from './util.js';
 
 /** Дедлайн ответа (нажать «Принять») — через столько часов после подачи жалобы: время первого напоминания (по умолчанию 24) */
@@ -28,7 +28,8 @@ export const getComplaint = (id) => db.prepare('SELECT * FROM complaints WHERE t
 // Заголовок и автор приходят с публичного форума: экранируем разметку, чтобы в карточку
 // нельзя было подсунуть свою ссылку вида [текст](адрес) или сломать оформление
 /** Заявитель — имя из текста жалобы (пункт 1), а не аккаунт форума: они часто различаются */
-const applicantOf = (c) => c.applicant || applicantFromTitle(c.title) || c.author || '—';
+/** Заявитель — из названия темы («…№593 ОТ ГР-А John Rosenwald»); если в названии его нет — из текста, затем аккаунт форума */
+const applicantOf = (c) => applicantFromTitle(c.title) || c.applicant || c.author || '—';
 const head = (c) =>
   `**Номер:** №${c.number ?? '?'}\n**Тема:** ${safeText(c.title ?? '')}\n**Заявитель:** ${safeText(applicantOf(c))}\n` +
   `**Ссылка:** [Открыть на форуме](${c.url})`;
@@ -608,14 +609,14 @@ async function postComplaint(client, t) {
   // пункты жалобы: «Сведения о нарушителе» → уровень жалобы, «Сведения о заявителе» → имя заявителя
   const { violator, applicant } = await fetchComplaintDetails(t.url)
     .catch((e) => { console.error('complaint details:', e.message); return {}; });
-  const dup = isDuplicate(t.number, t.id, applicant ?? applicantFromTitle(t.title)) ? 1 : 0;
+  const dup = isDuplicate(t.number, t.id, applicantFromTitle(t.title) ?? applicant) ? 1 : 0;
   // на кого жалоба по иерархии: ЗГП, прокурор… — тогда её получают только те, кто рассматривает эту должность
   const target = targetRankOf(violator);
   const restricted = target ? 1 : 0;
   db.prepare(`INSERT INTO complaints(thread_id,number,title,author,url,created_ts,duplicate,posted_ts,replies,violator,restricted,applicant,target_rank)
               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(t.id, t.number, t.title, t.author, t.url, t.createdTs, dup, nowTs(), t.replies, violator ?? null, restricted,
-      applicant ?? applicantFromTitle(t.title), target);
+      applicantFromTitle(t.title) ?? applicant ?? null, target);
   // автоназначение «сразу» — карточка выходит уже с исполнителем (настраивается в /settings)
   if (conf.autoAssignSec() === 0) {
     const uid = pickAuto(getComplaint(t.id));
@@ -691,7 +692,7 @@ export async function syncThread(client, t) {
   if (renamed) {
     const number = t.number ?? null;
     console.log(`Жалоба ${c.thread_id}: название на форуме изменено («${c.title}» → «${t.title}»)`);
-    db.prepare('UPDATE complaints SET title=?, number=?, applicant=COALESCE(applicant, ?) WHERE thread_id=?')
+    db.prepare('UPDATE complaints SET title=?, number=?, applicant=COALESCE(?, applicant) WHERE thread_id=?')
       .run(t.title, number, applicantFromTitle(t.title), c.thread_id);
     if (number !== c.number) {
       console.log(`Жалоба ${c.thread_id}: номер №${c.number ?? '?'} → №${number ?? '?'}`);
@@ -841,7 +842,7 @@ export async function backfillApplicants(client) {
                            AND message_id IS NOT NULL ORDER BY thread_id DESC LIMIT 50`).all();
   for (const c of rows) {
     const d = await fetchComplaintDetails(c.url).catch(() => ({}));
-    const name = d.applicant ?? applicantFromTitle(c.title);
+    const name = applicantFromTitle(c.title) ?? d.applicant;
     if (!name) continue;
     db.prepare('UPDATE complaints SET applicant=? WHERE thread_id=?').run(name, c.thread_id);
     await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {});
@@ -908,4 +909,21 @@ export async function publishByNumber(client, forumUrl, number, byId = null) {
     running = false;
   }
   return `✅ Жалоба №${number} опубликована в ${chIds.map((x) => `<#${x}>`).join(', ')}.`;
+}
+
+/**
+ * Открытые жалобы после обновления правил: заявитель — из названия темы, форма (п. «а») — по новой проверке.
+ * Изменилось — карточка правится на месте (без нового сообщения).
+ */
+export async function recheckOpenComplaints(client) {
+  let n = 0;
+  for (const c of db.prepare(`SELECT * FROM complaints WHERE status IN ('new','assigned','accepted')`).all()) {
+    const name = applicantFromTitle(c.title);
+    const renamed = !!name && name !== c.applicant;
+    if (renamed) db.prepare('UPDATE complaints SET applicant=? WHERE thread_id=?').run(name, c.thread_id);
+    const form = await recheckForm(c).catch(() => false);
+    if (renamed || form) { n++; await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {}); }
+  }
+  if (n) console.log(`Открытые жалобы перепроверены: обновлено карточек ${n}`);
+  return n;
 }

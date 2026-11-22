@@ -215,7 +215,11 @@ export function applicantFromTitle(title) {
   const m = /(?:граждан\S*|ГР[-\s.]*[А-ЯA-Z]{0,3}\.?|адвокат\S*|представител\S*)\s+([^\d№|]{3,60})$/i.exec(t)
     // в конце названия — имя латиницей после номера: «…№507 Artemka Killov»
     ?? /№\s*\d+\s+(?:[А-Яа-яЁё-]+\s+){0,2}([A-Za-z][A-Za-z'-]+(?:[ _][A-Za-z][A-Za-z'-]+){1,2})\s*$/.exec(t);
-  return m ? m[1].replace(/[\s.]+$/, '').trim() : null;
+  if (!m) return null;
+  const name = m[1].replace(/[\s.]+$/, '').trim();
+  // «DRAKE NATION» → «Drake Nation»
+  return name === name.toUpperCase() && /[A-ZА-ЯЁ]{2}/.test(name)
+    ? name.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase()) : name;
 }
 
 /**

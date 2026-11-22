@@ -94,14 +94,25 @@ function formItems(text) {
   return items;
 }
 
-function formIssues(title, text, format, images = 0) {
+/** Ссылка или картинка с ксерокопией паспорта где угодно в тексте: «[ксерокопия паспорта](…)», «паспорт: https://…» */
+const hasPassportCopy = (text, images) => !!images || /(ксерокоп|паспорт|passport)[^\n]{0,60}https?:\/\//i.test(text);
+/**
+ * Почта в пункте 6: заявители пишут что угодно латиницей — «weart», «weart@…», «discord: @nick».
+ * Достаточно «@» или слова латиницей (не адрес ссылки и не подпись пункта).
+ */
+const hasContact = (v) => /@/.test(v) || /\b(?!https?\b|www\b)[A-Za-z][A-Za-z0-9._-]{2,}/.test(
+  v.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/gi, ' ').replace(/e-?mail|discord/gi, ' '));
+
+export function formIssues(title, text, format, images = 0) {
   const out = [];
+  // невидимые символы U+200B–U+200D, U+2060, U+FEFF (пробел нулевой ширины перед «1.») мешали узнать пункт
+  text = text.replace(/[​-‍⁠﻿]/g, '');
   const petition = /ходатайств/i.test(text.slice(0, 600)) && !/нарушител/i.test(text);
   if (petition) {
     // форма ходатайства (закреплена в разделе): «От …», «Я, …», ксерокопия паспорта, контакты, подпись
     if (!/(^|\n)\s*От\s+\S/.test(text)) out.push('нет строки «От …» с именем заявителя');
     if (!images && !/ксерокопи[^\n]*\n?[^\n]*https?:\/\//i.test(text)) out.push('нет ссылки на ксерокопию паспорта');
-    if (!/@/.test(text)) out.push('нет адреса электронной почты');
+    if (!/@/.test(text) && !/(почт|e-?mail|контакт)[^\n]*:[^\n]*[A-Za-z]{3,}/i.test(text)) out.push('нет адреса электронной почты');
     if (!/подпись\s*:\s*[^\s_*]/i.test(text)) out.push('нет подписи');
   } else {
     const items = formItems(text.replace(/\*+/g, '')); // «**1. Сведения…**» — звёздочки, скопированные из шаблона
@@ -113,10 +124,11 @@ function formIssues(title, text, format, images = 0) {
         if (!(n in items)) out.push(`нет пункта ${n} «${name}»`);
         else if (EMPTY.test(v.replace(/\n/g, ' ')) && n !== 5) out.push(`не заполнен пункт ${n} «${name}»`);
       }
-      if (items[1] != null && !/\d{3,}/.test(items[1])) out.push('не указан номер паспорта (пункт 1)');
+      // номер паспорта не нужен, если приложена ксерокопия паспорта (обычно в пункте 6)
+      if (items[1] != null && !/\d{3,}/.test(items[1]) && !hasPassportCopy(text, images)) out.push('не указан номер паспорта (пункт 1)');
       if (items[4] != null && !/\d{1,2}\s*[./:]\s*\d{1,2}|сегодня|вчера/i.test(items[4])) out.push('не указаны дата и время события (пункт 4)');
       if (items[6] != null) {
-        if (!/@/.test(items[6])) out.push('нет адреса электронной почты (пункт 6)');
+        if (!hasContact(items[6])) out.push('нет адреса электронной почты (пункт 6)');
         // ксерокопия — ссылкой или картинкой прямо в тексте
         if (!LINK.test(items[6]) && !images && !/ксерокоп[^\n]*https?:\/\//i.test(text)) out.push('нет ссылки на ксерокопию паспорта (пункт 6)');
       }
@@ -238,10 +250,14 @@ export async function checkGrounds(c, preloaded = null) {
 export function groundsEmbed(c, found, ai) {
   const lines = ['a', 'b', 'v', 'g', 'd'].filter((k) => found[k]).map((k) =>
     `**п. «${LETTER[k]}» — ${GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`);
+  // три колонки внизу растягивают карточку на всю ширину — как карточка жалобы над ней
   return new EmbedBuilder().setColor(C.warn).setTitle('⚠️ Возможные основания для отказа')
-    .setDescription(`[Ст. 6 ч. 1 Регламента](${reglamentUrl()})\n\n${lines.join('\n\n')}`.slice(0, 3800) +
-      '\n\n-# Подсказка бота — решение принимает исполнитель.')
-    .setFooter({ text: `${stamp()}` });
+    .setDescription(lines.join('\n\n').slice(0, 3800))
+    .addFields(
+      { name: 'Основание', value: `[Ст. 6 ч. 1 Регламента](${reglamentUrl()})`, inline: true },
+      { name: 'Решение', value: 'За исполнителем', inline: true },
+      { name: 'Найдено', value: `${Object.values(found).flat().length}`, inline: true })
+    .setFooter({ text: stamp() });
 }
 
 /** Сохранённые основания жалобы; null — не проверялась или ничего не найдено */
@@ -283,4 +299,21 @@ export function queueGrounds(c, onFound, recheck = false) { // recheck — по�
     }
   });
   return queue;
+}
+
+/**
+ * Перепроверить только форму (п. «а») у уже проверенной жалобы — после изменения правил проверки.
+ * ИИ не вызывается. true — найденное изменилось.
+ */
+export async function recheckForm(c) {
+  const r = db.prepare('SELECT * FROM complaint_grounds WHERE thread_id=?').get(c.thread_id);
+  if (!r) return false;
+  const doc = await fetchPostDoc(c.url);
+  const found = JSON.parse(r.found);
+  const before = JSON.stringify(found.a ?? []);
+  const a = formIssues(doc.title || c.title, doc.text, doc.format, doc.images);
+  if (a.length) found.a = a; else delete found.a;
+  if (JSON.stringify(found.a ?? []) === before) return false;
+  db.prepare('UPDATE complaint_grounds SET found=? WHERE thread_id=?').run(JSON.stringify(found), c.thread_id);
+  return true;
 }
