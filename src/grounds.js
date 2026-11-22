@@ -247,17 +247,17 @@ export async function checkGrounds(c, preloaded = null) {
   return { found, ai };
 }
 
+/** Сколько невидимых символов добавить в подпись, чтобы карточка была во всю ширину */
+const WIDE = 52;
+
 export function groundsEmbed(c, found, ai) {
   const lines = ['a', 'b', 'v', 'g', 'd'].filter((k) => found[k]).map((k) =>
     `**п. «${LETTER[k]}» — ${GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`);
-  // три колонки внизу растягивают карточку на всю ширину — как карточка жалобы над ней
   return new EmbedBuilder().setColor(C.warn).setTitle('⚠️ Возможные основания для отказа')
-    .setDescription(lines.join('\n\n').slice(0, 3800))
-    .addFields(
-      { name: 'Основание', value: `[Ст. 6 ч. 1 Регламента](${reglamentUrl()})`, inline: true },
-      { name: 'Решение', value: 'За исполнителем', inline: true },
-      { name: 'Найдено', value: `${Object.values(found).flat().length}`, inline: true })
-    .setFooter({ text: stamp() });
+    .setDescription(`[Ст. 6 ч. 1 Регламента](${reglamentUrl()})\n\n${lines.join('\n\n')}`.slice(0, 3800) +
+      '\n\n-# Подсказка бота — решение принимает исполнитель.')
+    // невидимые символы (U+2800) в подписи растягивают карточку до ширины карточки жалобы над ней
+    .setFooter({ text: `${stamp()}${'⠀'.repeat(WIDE)}` });
 }
 
 /** Сохранённые основания жалобы; null — не проверялась или ничего не найдено */
