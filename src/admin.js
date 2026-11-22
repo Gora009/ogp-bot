@@ -1,10 +1,11 @@
-import { EmbedBuilder, GatewayIntentBits } from 'discord.js';
+import { ChannelType, EmbedBuilder, GatewayIntentBits } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
 import { fetchThreads } from './forum.js';
 import { complaintEmbed, lastCatchup, poll, publishByNumber, refreshOpenCards } from './complaints.js';
 import { checkDeadlines } from './deadlines.js';
 import { caseRegisterPanelPayload, requestPanelPayload } from './cases.js';
 import { mentoringPanelPayload, refreshOpenMentorships } from './mentoring.js';
+import { feedbackPanelPayload, setupFeedback } from './feedback.js';
 import { vacationsPanelPayload } from './vacations.js';
 import { SETUP_PANELS, commands } from './commands.js';
 import { analyzeCommand } from './analyze.js';
@@ -22,6 +23,7 @@ export const PANEL_NAMES = {
   complaints: 'Жалобы', case_register: 'Уголовные дела (регистрация)', case_review: 'Дела на проверку', case_req_cards: 'Запросы дел',
   case_request: 'Дела (Правительство)', vacations: 'Отпуска и увольнения', requests: 'Заявки руководству (отпуска/увольнения)',
   mentoring: 'Кураторство', mentoring_cards: 'Кураторство (карточки)', overdue: 'Просроченные дедлайны', dm_blocked: 'Закрытые ЛС',
+  mentoring_requests: 'Запросы кураторства', feedback: 'Обратная связь (форум)',
 };
 
 /**
@@ -46,7 +48,7 @@ const panelIn = (type, guildId) => db.prepare('SELECT * FROM panels WHERE type=?
 /** Панели с сообщением и функции, которые их рисуют */
 const PANEL_PAYLOADS = {
   case_register: () => caseRegisterPanelPayload(), case_request: () => requestPanelPayload(),
-  vacations: () => vacationsPanelPayload(), mentoring: () => mentoringPanelPayload(),
+  vacations: () => vacationsPanelPayload(), mentoring: () => mentoringPanelPayload(), feedback: () => feedbackPanelPayload(),
 };
 
 /** При запуске перерисовывает опубликованные панели — после обновления бота не нужно заново делать /setup */
@@ -96,6 +98,12 @@ export async function setup(client, i) {
   const notes = [];
   const gid = main.guildId;
 
+  // форум подходит только для «Обратная связь», а «Обратная связь» — только форум
+  const isForum = main.type === ChannelType.GuildForum;
+  if (isForum !== (pairs.length === 1 && pairs[0][0] === 'feedback')) {
+    return i.editReply(isForum ? 'В канал-форум ставится только панель «Обратная связь (форум)».' : 'Для «Обратная связь» выберите канал-форум.');
+  }
+
   // всё, что относится к панели (карточки, заявки), приходит в тот же канал
   for (const [panel, ch] of pairs) {
     if (panel === 'complaints') {
@@ -132,6 +140,21 @@ export async function setup(client, i) {
       await putPanel(client, 'mentoring', ch.id, mentoringPanelPayload());
       await putPanel(client, 'mentoring_cards', ch.id);
       done.push(['🎓 Кураторство', `Панель и карточки кураторств → <#${ch.id}>`]);
+    }
+    if (panel === 'mentoring_requests') {
+      await putPanel(client, 'mentoring_requests', ch.id);
+      done.push(['🙋 Запросы кураторства', `Запросы «нужен куратор» → <#${ch.id}>\n` +
+        '-# Кого упоминать — `/settings` → Сотрудники → «Роль кураторов».']);
+    }
+    if (panel === 'feedback') {
+      // прежняя тема-панель на этом сервере — удаляем вместе с записью
+      for (const p of db.prepare("SELECT * FROM panels WHERE type='feedback' AND (guild_id=? OR guild_id IS NULL)").all(gid)) {
+        db.prepare('DELETE FROM panels WHERE id=?').run(p.id);
+        await (await client.channels.fetch(p.channel_id).catch(() => null))?.delete().catch(() => {});
+      }
+      const thread = await setupFeedback(ch);
+      db.prepare('INSERT INTO panels(type,channel_id,message_id,created_ts,guild_id) VALUES(?,?,?,?,?)').run('feedback', thread.id, thread.id, nowTs(), gid);
+      done.push(['📮 Обратная связь', `Закреплённая тема с кнопками → <#${thread.id}>\nОбращения — отдельными темами в <#${ch.id}>`]);
     }
     if (panel === 'overdue') {
       await putPanel(client, 'overdue', ch.id);

@@ -15,7 +15,7 @@ import { autosetup } from './autosetup.js';
 import { faq } from './faq.js';
 import { poll } from './complaints.js';
 import { syncPeople } from './people.js';
-import { mentorResponsible, setMentorResponsible } from './mentoring.js';
+import { mentorResponsible, mentorRoleId, setMentorResponsible, setMentorRoleId } from './mentoring.js';
 import { reglamentUrl, setReglamentUrl } from './grounds.js';
 import { logFile } from './log.js';
 import fs from 'node:fs';
@@ -177,6 +177,9 @@ function staffView(msg = '') {
   const judges = db.prepare('SELECT COUNT(*) n FROM judges').get().n;
   const roleSel = new RoleSelectMenuBuilder().setCustomId('set:vr').setPlaceholder('Роль «Отпуск»').setMinValues(0).setMaxValues(1);
   if (vr) roleSel.setDefaultRoles(vr);
+  const mr = mentorRoleId();
+  const mentorSel = new RoleSelectMenuBuilder().setCustomId('set:mrole').setPlaceholder('Роль кураторов').setMinValues(0).setMaxValues(1);
+  if (mr) mentorSel.setDefaultRoles(mr);
   return page(section('Сотрудники', 'Отпуска, кураторство и базы сотрудников', [
       '**Роль «Отпуск»**',
       vr ? `<@&${vr}>` : 'не задана',
@@ -185,9 +188,13 @@ function staffView(msg = '') {
       '**Инструкция кураторства**',
       instr ? `${instr.slice(0, 300)}${instr.length > 300 ? '…' : ''}` : 'не заполнена',
       '',
+      '**Роль кураторов**',
+      mr ? `<@&${mr}>` : 'не выбрана',
+      '-# Её упоминают в новых запросах куратора, и её участники могут сами взять запрос.',
+      '',
       '**Ответственные за кураторство**',
       mentorResponsible().map((id) => `<@${id}>`).join(' ') || 'не выбраны',
-      '-# Их упоминают, когда кураторство завершено, отменено или куратор отказался.',
+      '-# Их упоминают, когда кураторство закрыто, истёк срок или куратор ушёл в отпуск.',
       '',
       '**Базы**',
       `Прокуроров: ${pros.n} (старший состав: ${pros.s ?? 0}), судей: ${judges}`,
@@ -195,6 +202,7 @@ function staffView(msg = '') {
     ]), [
       ...nav('staff'),
       row(roleSel),
+      row(mentorSel),
       row(btn('set:m:instr', 'Изменить инструкцию кураторства'), btn('set:p:mresp', 'Ответственные за кураторство')),
       row(btn('set:sync', 'Сверить базы сейчас')),
     ]);
@@ -207,7 +215,7 @@ function mentorRespView(msg = '') {
   if (ids.length) sel.setDefaultUsers(ids.slice(0, 25));
   return page(section('Ответственные за кураторство', 'Сотрудники', [
       ids.map((id) => `<@${id}>`).join(' ') || 'не выбраны',
-      '-# Бот упоминает их в канале кураторства, когда кураторство завершено (успешно или неуспешно), отменено или куратор отказался.',
+      '-# Бот упоминает их на карточке кураторства, когда оно закрыто (завершено, отменено, отказ), истёк срок или куратор ушёл в отпуск.',
       ...note(msg),
     ]), [
       ...nav('staff'),
@@ -449,6 +457,10 @@ export async function handleSettings(client, i) {
   if (action === 'mresp') {
     setMentorResponsible(i.values);
     return i.update(mentorRespView(i.values.length ? 'Ответственные за кураторство сохранены.' : 'Ответственные за кураторство убраны.'));
+  }
+  if (action === 'mrole') {
+    setMentorRoleId(i.values[0] ?? null);
+    return i.update(staffView(i.values[0] ? 'Роль кураторов сохранена.' : 'Роль кураторов убрана.'));
   }
   if (action === 'vr') {
     setConf('vacation_role_id', i.values[0] ?? null);
