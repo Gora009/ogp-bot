@@ -123,7 +123,7 @@ async function reportDmBlocked(client, userId, user, payload) {
   lastBlocked.set(userId, Date.now());
   const e0 = payload?.embeds?.[0];
   const what = (e0?.toJSON?.().title ?? e0?.title ?? String(payload?.content ?? '').split('\n')[0]) || 'сообщение бота';
-  const card = new EmbedBuilder().setColor(C.warn).setTitle('Не удалось написать в ЛС')
+  const card = new EmbedBuilder().setColor(C.warn).setTitle('🔕 Не удалось написать в ЛС')
     .setDescription(`**Пользователь:** <@${userId}>${user ? ` (${escapeMarkdown(user.username)})` : ''}\n` +
       `**Не доставлено:** ${escapeMarkdown(what).slice(0, 200)}\n\n` +
       'У пользователя закрыты личные сообщения от участников сервера или он заблокировал бота.')

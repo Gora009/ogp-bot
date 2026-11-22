@@ -139,7 +139,7 @@ const statusLine = (c) => (c.status === 'closed'
 /** «Инфо» — один в один с оригиналом: по три поля в ряд, дедлайны ответа и закрытия рядом */
 export function infoEmbed(c) {
   const who = nameAndTag(c.assignee_id); // «Gora💢 (@Gora💢)»
-  const e = new EmbedBuilder().setColor(C.details).setTitle(`Жалоба №${c.number ?? '?'}`)
+  const e = new EmbedBuilder().setColor(C.details).setTitle(`ℹ️ Жалоба №${c.number ?? '?'}`)
     .setDescription(`**${safeText(c.title ?? '')}**`)
     .addFields(
       { name: 'Заявитель', value: safeText(applicantOf(c)), inline: true },
@@ -213,20 +213,20 @@ function pickerRows(tid, page, selId, pgId, extra = [], c = null, withAuto = fal
 // как в оригинале: список, под ним «Назад / Вперёд / Авто», и ниже отдельной строкой «Обновить список»
 const unassignedRows = (c, page = 0) => [
   ...pickerRows(c.thread_id, page, 'c:sel', 'c:pg', [
-    new ButtonBuilder().setCustomId(`c:auto:${c.thread_id}`).setLabel('Авто').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`c:auto:${c.thread_id}`).setLabel('🎲 Авто').setStyle(ButtonStyle.Primary),
   ], c),
   new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`c:ref:${c.thread_id}:${page}`).setLabel('Обновить список').setStyle(ButtonStyle.Secondary)),
+    new ButtonBuilder().setCustomId(`c:ref:${c.thread_id}:${page}`).setLabel('🔄 Обновить список').setStyle(ButtonStyle.Secondary)),
 ];
 
 function actionRows(c) {
   const accepted = c.status === 'accepted';
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`c:acc:${c.thread_id}`).setLabel(accepted ? 'В работе' : 'Принять')
-      .setStyle(accepted ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(accepted),
-    new ButtonBuilder().setCustomId(`c:re:${c.thread_id}`).setLabel('Переназначить').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(`c:cl:${c.thread_id}`).setLabel('Закрыть').setStyle(ButtonStyle.Danger),
-    new ButtonBuilder().setCustomId(`c:inf:${c.thread_id}`).setLabel('Инфо').setStyle(ButtonStyle.Secondary))];
+      .setEmoji('✅').setStyle(accepted ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(accepted),
+    new ButtonBuilder().setCustomId(`c:re:${c.thread_id}`).setLabel('Переназначить').setEmoji('🔄').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`c:cl:${c.thread_id}`).setLabel('Закрыть').setEmoji('📝').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId(`c:inf:${c.thread_id}`).setLabel('Инфо').setEmoji('ℹ️').setStyle(ButtonStyle.Secondary))];
 }
 
 /** Полное содержимое сообщения жалобы в канале для её текущего состояния. */
@@ -256,7 +256,7 @@ export function assign(client, c, userId, auto = false) {
   // прежнему исполнителю — его ЛС «Вам назначена жалоба» меняется на «🔄 Жалоба переназначена»;
   // если то ЛС бот не знает (отправлено до обновления или удалено) — пишет новое
   if (c.assignee_id && c.assignee_id !== userId) {
-    const payload = { embeds: [new EmbedBuilder().setColor(C.muted).setTitle('Жалоба переназначена')
+    const payload = { embeds: [new EmbedBuilder().setColor(C.muted).setTitle('🔄 Жалоба переназначена')
       .setDescription(`${head(c)}\n\n**Новый исполнитель:** ${nameAndTag(userId)}`).setFooter({ text: stamp(now) })] };
     (async () => {
       const ch = c.dm_message_id ? await client.channels.fetch(c.dm_channel_id).catch(() => null) : null;
@@ -267,7 +267,7 @@ export function assign(client, c, userId, auto = false) {
   const dm = sendDM(client, userId, {
     embeds: [
       new EmbedBuilder().setColor(COLOR)
-        .setTitle(auto ? 'Вам автоматически назначена жалоба' : 'Вам назначена жалоба')
+        .setTitle(auto ? '📋 Вам автоматически назначена жалоба' : '📋 Вам назначена жалоба')
         .setDescription(`${head(f)}\n\n**Дедлайн ответа:** ${msk(f.respond_by)}\n**Дедлайн закрытия:** ${msk(f.close_by)}`)
         .setFooter({ text: stamp(now) }),
     ],
@@ -395,8 +395,8 @@ const canControl = (i) => isLeader(i) || isSenior(i) || can(i, 'monitor') || isR
 
 /** Кнопки продления дедлайнов в «Инфо» — только старшему составу и только у открытой жалобы */
 const extendRows = (i, c) => (isSenior(i) && c.status !== 'closed' ? [new ActionRowBuilder().addComponents(
-  new ButtonBuilder().setCustomId(`c:xr:${c.thread_id}`).setLabel('Продлить дедлайн ответа').setStyle(ButtonStyle.Secondary),
-  new ButtonBuilder().setCustomId(`c:xc:${c.thread_id}`).setLabel('Продлить дедлайн закрытия').setStyle(ButtonStyle.Secondary))] : []);
+  new ButtonBuilder().setCustomId(`c:xr:${c.thread_id}`).setLabel('Продлить дедлайн ответа').setEmoji('⏰').setStyle(ButtonStyle.Secondary),
+  new ButtonBuilder().setCustomId(`c:xc:${c.thread_id}`).setLabel('Продлить дедлайн закрытия').setEmoji('⏰').setStyle(ButtonStyle.Secondary))] : []);
 const deny = (i) => i.reply({ content: '⛔ Это действие доступно исполнителю жалобы и руководству.', ...EPH });
 /** Переназначать — только старший состав от ЗГП: право «Распределение жалоб» (и «Полный доступ» у ГП) */
 const canReassign = (i) => can(i, 'assign');
@@ -564,7 +564,7 @@ async function handleComplaint(client, i) {
   // --- инфо и продление дедлайнов ---
   if (action === 'inf') {
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`c:det:${c.thread_id}`).setLabel('Краткое содержание').setStyle(ButtonStyle.Secondary));
+      new ButtonBuilder().setCustomId(`c:det:${c.thread_id}`).setLabel('Краткое содержание').setEmoji('📄').setStyle(ButtonStyle.Secondary));
     return i.reply({ embeds: [infoEmbed(c)], components: [...extendRows(i, c), row], ...EPH });
   }
   // «Краткое содержание» (кнопка в «Инфо»): суть жалобы и требования заявителя из первого сообщения темы.

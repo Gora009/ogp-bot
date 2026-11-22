@@ -30,7 +30,7 @@ export function buildPlan(guild) {
 const pending = new Map(); // user_id → { plan, ts }
 
 function planEmbed(plan, i) {
-  const e = new EmbedBuilder().setColor(C.info).setTitle('Автонастройка')
+  const e = new EmbedBuilder().setColor(C.info).setTitle('⚙️ Автонастройка')
     .setDescription(plan.items.length || plan.vacation
       ? 'Нашёл роли по названиям. Вот что будет выдано (права только **добавляются**, ничего не удаляется):'
       : 'Не нашёл ни одной роли с понятным названием (Прокурор, СГП, ЗГП, ГП, Судья, Отпуск). Права можно выдать вручную: `/settings` → Доступ.')
@@ -56,8 +56,8 @@ export async function autosetup(client, i) {
   return i.reply({
     embeds: [planEmbed(plan, i)],
     components: has ? [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('auto:ok').setLabel('Применить').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('auto:no').setLabel('Отмена').setStyle(ButtonStyle.Secondary))] : [],
+      new ButtonBuilder().setCustomId('auto:ok').setLabel('Применить').setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('auto:no').setLabel('Отмена').setEmoji('❌').setStyle(ButtonStyle.Secondary))] : [],
     ...EPH,
   });
 }
@@ -77,7 +77,7 @@ export async function handleAuto(client, i) {
   for (const it of plan.items) for (const p of it.perms) added += Number(ins.run(it.id, 'role', p).changes);
   if (plan.vacation) setSetting('vacation_role_id', plan.vacation.id);
 
-  await i.update({ content: 'Применяю…', embeds: [], components: [] });
+  await i.update({ content: '⏳ Применяю…', embeds: [], components: [] });
   // база прокуроров: сразу всех, если есть интент участников; иначе прокуроры попадут в неё сами при первом действии
   const r = await syncPeople(client);
   const note = r

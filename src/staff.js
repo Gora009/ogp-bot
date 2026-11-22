@@ -16,7 +16,7 @@ export async function distribution(client, i) {
     return i.reply({ content: n ? `✅ Распределение жалоб для <@${u.id}> снова включено.` : `У <@${u.id}> распределение и так включено.`, ...EPH });
   }
   const rows = db.prepare('SELECT * FROM assign_off ORDER BY ts').all();
-  const e = new EmbedBuilder().setColor(C.info).setTitle('Распределение жалоб выключено')
+  const e = new EmbedBuilder().setColor(C.info).setTitle('⏸ Распределение жалоб выключено')
     .setDescription(rows.map((r) => `• ${nameAndTag(r.user_id)} — выключил <@${r.by_id}>`).join('\n') ||
       'Никому не выключено.')
     .setFooter({ text: stamp() });

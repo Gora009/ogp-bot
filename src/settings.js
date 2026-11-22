@@ -42,7 +42,7 @@ const label = (l) => {
  */
 function section(title, subtitle, body) {
   const c = new ContainerBuilder().setAccentColor(C.info)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**Настройки бота**\n# ${title}\n-# ${subtitle}`));
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**⚙️ Настройки бота**\n# ${title}\n-# ${subtitle}`));
   const blocks = [];
   let cur = null;
   for (const line of body) {

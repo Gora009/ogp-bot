@@ -43,17 +43,17 @@ const lastPost = new Map(); // не чаще раза в 2 минуты от о�
 
 /* ---------- закреплённая тема с кнопками ---------- */
 export const feedbackPanelPayload = () => ({
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Предложения и ошибки')
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('📮 Предложения и ошибки')
     .setDescription([
-      '**Предложение** — идея, как улучшить работу ОГП или бота.',
-      '**Ошибка** — что-то работает не так.',
+      '**💡 Предложение** — идея, как улучшить работу ОГП или бота.',
+      '**🐞 Ошибка** — что-то работает не так.',
       '',
       'Голосуйте реакциями 👍 / 👎 — так видно, что важнее.',
     ].join('\n'))
     .setFooter({ text: stamp() })],
   components: [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('fb:new:idea').setLabel('Предложение').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('fb:new:bug').setLabel('Сообщить об ошибке').setStyle(ButtonStyle.Danger))],
+    new ButtonBuilder().setCustomId('fb:new:idea').setLabel('Предложение').setEmoji('💡').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('fb:new:bug').setLabel('Сообщить об ошибке').setEmoji('🐞').setStyle(ButtonStyle.Danger))],
 });
 
 /** Теги форума по ключу; недостающие бот пытается создать */
@@ -72,7 +72,7 @@ async function ensureTags(forum) {
 export async function setupFeedback(forum) {
   if (forum.type !== ChannelType.GuildForum) throw new Error('нужен канал-форум');
   await ensureTags(forum);
-  const thread = await forum.threads.create({ name: 'Предложения и ошибки — начните здесь', message: feedbackPanelPayload() });
+  const thread = await forum.threads.create({ name: '📮 Предложения и ошибки — начните здесь', message: feedbackPanelPayload() });
   await thread.pin().catch((e) => console.warn(`Обратная связь: тема не закреплена (${e.message})`));
   // в теме-панели пишут только кнопками; обращения — отдельными темами
   await thread.setLocked(true).catch(() => {});
@@ -118,7 +118,7 @@ function cardEmbed(f) {
 }
 const decideRow = (f) => [new ActionRowBuilder().addComponents(
   ...['accepted', 'done', 'rejected'].map((st) => new ButtonBuilder().setCustomId(`fb:st:${st}`)
-    .setLabel(STATE[st].name)
+    .setLabel(STATE[st].name).setEmoji(STATE[st].emoji)
     .setStyle(st === 'rejected' ? ButtonStyle.Secondary : ButtonStyle.Success).setDisabled(f.status === st)))];
 const cardPayload = (f) => ({ embeds: [cardEmbed(f)], components: ['done', 'rejected'].includes(f.status) ? [] : decideRow(f) });
 

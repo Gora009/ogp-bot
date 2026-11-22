@@ -11,7 +11,7 @@ const section = (color, title, subtitle, body) =>
     .setDescription(`**${subtitle}**\n\n${LINE}\n\n${body.join('\n')}`).setFooter({ text: stamp() });
 
 const PAGES = {
-  main: () => new EmbedBuilder().setColor(C.info).setTitle('FAQ — Справка по боту').setDescription([
+  main: () => new EmbedBuilder().setColor(C.info).setTitle('📇 FAQ — Справка по боту').setDescription([
     'Добро пожаловать в справочную систему **OGP BOT**!',
     '',
     'Выберите раздел, чтобы узнать подробнее:',
@@ -27,7 +27,7 @@ const PAGES = {
     '-# Используйте кнопки ниже для навигации',
   ].join('\n')),
 
-  general: () => section(C.info, 'Общая информация', 'OGP BOT — система управления Офисом Генерального Прокурора', [
+  general: () => section(C.info, '📋 Общая информация', 'OGP BOT — система управления Офисом Генерального Прокурора', [
     '**Основные функции:**',
     '• Автоматический парсинг жалоб с форума',
     '• Распределение жалоб между прокурорами',
@@ -48,7 +48,7 @@ const PAGES = {
     '`/faq` — эта справка',
   ]),
 
-  complaints: () => section(C.brand, 'Система жалоб', 'Обработка жалоб с форума GTA5RP', [
+  complaints: () => section(C.brand, '📝 Система жалоб', 'Обработка жалоб с форума GTA5RP', [
     '**Как работает:**',
     `1️⃣ Бот парсит форум каждые ${POLL} сек`,
     '2️⃣ Новые жалобы → канал жалоб',
@@ -78,7 +78,7 @@ const PAGES = {
     '`/force_parse` — проверить форум',
   ]),
 
-  cases: () => section(C.info, 'Уголовные дела', 'Система учёта уголовных дел', [
+  cases: () => section(C.info, '📂 Уголовные дела', 'Система учёта уголовных дел', [
     '**Регистрация:**',
     'Кнопка «Зарегистрировать дело» на панели или `/register_case`',
     '• УИН генерируется автоматически',
@@ -104,7 +104,7 @@ const PAGES = {
     '❌ Отклонено',
   ]),
 
-  vacations: () => section(C.success, 'Система отпусков', 'Управление отпусками сотрудников', [
+  vacations: () => section(C.success, '🏖️ Система отпусков', 'Управление отпусками сотрудников', [
     '**Подать заявку:**',
     '`/vacation` — оформить отпуск',
     '• Указать даты начала и конца',
@@ -126,7 +126,7 @@ const PAGES = {
     'В отпуске жалобы не назначаются!',
   ]),
 
-  cabinet: () => section(C.info, 'Личный кабинет', 'Ваша персональная страница', [
+  cabinet: () => section(C.info, '👤 Личный кабинет', 'Ваша персональная страница', [
     '**Команда:** `/cabinet`',
     '',
     '**Вкладки:**',
@@ -150,7 +150,7 @@ const PAGES = {
     '• Эффективность',
   ]),
 
-  admin: () => section(C.danger, 'Команды для ГП', 'Административные функции', [
+  admin: () => section(C.danger, '⚙️ Команды для ГП', 'Административные функции', [
     '**Прокуроры:**',
     '`/check_members` — кого нет в ДС Прокуратуры',
     '`/invite_missing` — приглашения отсутствующим',
@@ -181,7 +181,7 @@ const PAGES = {
     '`/check_deadlines` — проверка просрочек',
   ]),
 
-  stats: () => section(C.info, 'Статистика', 'Аналитика и отчёты', [
+  stats: () => section(C.info, '📊 Статистика', 'Аналитика и отчёты', [
     '**Общая:**',
     '`/complaints` — жалобы',
     '`/cases` — дела',
@@ -217,7 +217,7 @@ const NAV = [
 const view = (key) => ({
   embeds: [(PAGES[key] ?? PAGES.main)()],
   components: NAV.map((row) => new ActionRowBuilder().addComponents(
-    ...row.map(([k, label, emoji, style]) => new ButtonBuilder().setCustomId(`faq:${k}`).setLabel(label).setStyle(style)))),
+    ...row.map(([k, label, emoji, style]) => new ButtonBuilder().setCustomId(`faq:${k}`).setLabel(label).setEmoji(emoji).setStyle(style)))),
 });
 
 export const faq = (client, i) => i.reply({ ...view('main'), ...EPH });

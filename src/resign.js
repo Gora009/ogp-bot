@@ -15,7 +15,7 @@ const reasonModal = (customId, title, label, placeholder) =>
         .setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(500)));
 
 const requestEmbed = (r) =>
-  new EmbedBuilder().setColor(C.brand).setTitle('Заявление на увольнение')
+  new EmbedBuilder().setColor(C.brand).setTitle('📄 Заявление на увольнение')
     .setDescription(`**Сотрудник:** <@${r.user_id}>\n**Причина:** ${safeText(r.reason)}`)
     .setFooter({ text: stamp(r.created_ts) });
 
@@ -46,8 +46,8 @@ async function submit(client, i) {
     content: pingIn(ch, roleIdsWith('approve')) || undefined,
     embeds: [requestEmbed(row)],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`res:ok:${row.id}`).setLabel('Одобрить').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`res:no:${row.id}`).setLabel('Отклонить').setStyle(ButtonStyle.Danger))],
+      new ButtonBuilder().setCustomId(`res:ok:${row.id}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`res:no:${row.id}`).setLabel('Отклонить').setEmoji('❌').setStyle(ButtonStyle.Danger))],
   }), { kind: 'res', ref: row.id });
   if (!i.isFromMessage()) await i.deleteReply().catch(() => {});
 }

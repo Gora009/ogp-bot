@@ -108,42 +108,42 @@ export async function setup(client, i) {
   for (const [panel, ch] of pairs) {
     if (panel === 'complaints') {
       await putPanel(client, 'complaints', ch.id);
-      done.push(['Жалобы', `Новые жалобы → <#${ch.id}>`]);
+      done.push(['📝 Жалобы', `Новые жалобы → <#${ch.id}>`]);
     }
     if (panel === 'cases') {
       await putPanel(client, 'case_register', ch.id, caseRegisterPanelPayload());
       // карточки на проверку — в свой канал, если он выбран на этом сервере («Дела на проверку»), иначе сюда же
       if (!panelIn('case_review', gid)) await putPanel(client, 'case_review', ch.id);
       const review = panelIn('case_review', gid).channel_id;
-      done.push(['Уголовные дела', `Панель → <#${ch.id}>\nКарточки на проверку → <#${review}>` +
+      done.push(['📂 Уголовные дела', `Панель → <#${ch.id}>\nКарточки на проверку → <#${review}>` +
         (review === ch.id ? '\n-# Отдельный канал для карточек: `/setup panel:Дела на проверку`' : '')]);
     }
     if (panel === 'case_review') {
       await putPanel(client, 'case_review', ch.id);
-      done.push(['Дела на проверку', `Карточки новых дел → <#${ch.id}>` +
+      done.push(['⚖️ Дела на проверку', `Карточки новых дел → <#${ch.id}>` +
         (panelIn('case_req_cards', gid) ? '' : '\nЗапросы дел — тоже сюда, пока не выбран отдельный канал: `/setup panel:Запросы дел`')]);
     }
     if (panel === 'case_req_cards') {
       await putPanel(client, 'case_req_cards', ch.id);
-      done.push(['Запросы дел', `Запросы доступа к делам (одобрить / отклонить) → <#${ch.id}>`]);
+      done.push(['📨 Запросы дел', `Запросы доступа к делам (одобрить / отклонить) → <#${ch.id}>`]);
     }
     if (panel === 'cases_gov') {
       await putPanel(client, 'case_request', ch.id, requestPanelPayload());
-      done.push(['Дела (Правительство)', `Панель «Запросить дело» → <#${ch.id}>`]);
+      done.push(['🏛️ Дела (Правительство)', `Панель «Запросить дело» → <#${ch.id}>`]);
     }
     if (panel === 'vacations') {
       await putPanel(client, 'vacations', ch.id, vacationsPanelPayload());
       dropPanel('requests', gid);
-      done.push(['Отпуска и увольнения', `Панель и заявки руководству → <#${ch.id}>`]);
+      done.push(['🏖️ Отпуска и увольнения', `Панель и заявки руководству → <#${ch.id}>`]);
     }
     if (panel === 'mentoring') {
       await putPanel(client, 'mentoring', ch.id, mentoringPanelPayload());
       await putPanel(client, 'mentoring_cards', ch.id);
-      done.push(['Кураторство', `Панель и карточки кураторств → <#${ch.id}>`]);
+      done.push(['🎓 Кураторство', `Панель и карточки кураторств → <#${ch.id}>`]);
     }
     if (panel === 'mentoring_requests') {
       await putPanel(client, 'mentoring_requests', ch.id);
-      done.push(['Запросы кураторства', `Запросы «нужен куратор» → <#${ch.id}>\n` +
+      done.push(['🙋 Запросы кураторства', `Запросы «нужен куратор» → <#${ch.id}>\n` +
         '-# Кого упоминать — `/settings` → Сотрудники → «Роль кураторов».']);
     }
     if (panel === 'feedback') {
@@ -154,16 +154,16 @@ export async function setup(client, i) {
       }
       const thread = await setupFeedback(ch);
       db.prepare('INSERT INTO panels(type,channel_id,message_id,created_ts,guild_id) VALUES(?,?,?,?,?)').run('feedback', thread.id, thread.id, nowTs(), gid);
-      done.push(['Обратная связь', `Закреплённая тема с кнопками → <#${thread.id}>\nОбращения — отдельными темами в <#${ch.id}>`]);
+      done.push(['📮 Обратная связь', `Закреплённая тема с кнопками → <#${thread.id}>\nОбращения — отдельными темами в <#${ch.id}>`]);
     }
     if (panel === 'overdue') {
       await putPanel(client, 'overdue', ch.id);
-      done.push(['Просроченные дедлайны', `Карточки просрочек → <#${ch.id}>`]);
+      done.push(['⏰ Просроченные дедлайны', `Карточки просрочек → <#${ch.id}>`]);
       notes.push(`Упоминаются ответственные за дедлайны: ${alertPing(ch) || 'пока никто — добавьте их в `/settings` → Жалобы'}`);
     }
     if (panel === 'dm_blocked') {
       await putPanel(client, 'dm_blocked', ch.id);
-      done.push(['Закрытые ЛС', `Сообщения о тех, кому бот не смог написать в ЛС (закрыты ЛС или бот заблокирован) → <#${ch.id}>`]);
+      done.push(['🔕 Закрытые ЛС', `Сообщения о тех, кому бот не смог написать в ЛС (закрыты ЛС или бот заблокирован) → <#${ch.id}>`]);
     }
     const perm = PANEL_ROLE_PERM[panel];
     if (perm && panel !== 'overdue' && !hasRulesFor(perm)) {
@@ -427,7 +427,7 @@ export async function checkResponsible(client, i) {
     const name = m?.displayName ?? (await client.users.fetch(id).catch(() => null))?.globalName ?? 'Неизвестный';
     lines.push(`• **${name}** (ID: \`${id}\`) — ${m ? '✅ На сервере' : '❌ Не найден на сервере'}`);
   }
-  const e = new EmbedBuilder().setColor(COLOR).setTitle('Проверка ответственных')
+  const e = new EmbedBuilder().setColor(COLOR).setTitle('⏰ Проверка ответственных')
     .setDescription(`**Ответственные за мониторинг дедлайнов:**\n\n${lines.join('\n') ||
       'Никого нет. Добавьте в \`/settings\` → Жалобы.'}`)
     .setFooter({ text: stamp() });
@@ -464,7 +464,7 @@ export async function forceParse(client, i) {
       `догнано жалоб: **${cu.numbers.length}** — ${cu.numbers.map((x) => `№${x}`).join(', ').slice(0, 900)}`
     : '';
   return i.editReply({
-    embeds: [embed('Проверка форума', `Новых жалоб опубликовано: **${n}**\n\n**Последние темы на форуме:**\n${lines.join('\n')}` +
+    embeds: [embed('🔄 Принудительный парсинг', `Новых жалоб опубликовано: **${n}**\n\n**Последние темы на форуме:**\n${lines.join('\n')}` +
       catchup + (skipped ? '\n\nОпубликовать пропущенную: `/force_parse number:<номер>`' : ''))],
   });
 }
@@ -496,7 +496,7 @@ export async function complaintsStats(client, i) {
   const r = db.prepare(`SELECT SUM(status='new') fresh, SUM(status='assigned') assigned, SUM(status='accepted') accepted,
                                SUM(result='satisfied') satisfied, SUM(result='rejected') rejected
                         FROM complaints WHERE status!='old'`).get();
-  const e = new EmbedBuilder().setColor(COLOR).setTitle('Статистика жалоб').addFields(
+  const e = new EmbedBuilder().setColor(COLOR).setTitle('📋 Статистика жалоб').addFields(
     { name: '🔔 Новые', value: String(r.fresh ?? 0), inline: true },
     { name: '📋 Назначены', value: String(r.assigned ?? 0), inline: true },
     { name: '🟡 В работе', value: String(r.accepted ?? 0), inline: true },
