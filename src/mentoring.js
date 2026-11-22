@@ -87,7 +87,7 @@ const addModal = (menteeId, reqId = null) =>
 /* ---------- панель ---------- */
 export const mentoringPanelPayload = () => ({
   // как панель «Отпуска и увольнения»; кнопки — в два ряда, чтобы не выходили за карточку
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('🎓 Кураторство').setDescription(
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Кураторство').setDescription(
     '**Кураторство:**\nКураторы для новых сотрудников и контроль сроков.\n\n' +
     '**Назначение:**\nКуратора назначают СГП, ЗГП и ГП.\n\n' +
     `**Важно:**\n• Срок кураторства по умолчанию — ${DEFAULT_DAYS} дня\n` +
@@ -95,22 +95,22 @@ export const mentoringPanelPayload = () => ({
     .setFooter({ text: stamp() })],
   components: [
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setEmoji('🙋').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setEmoji('🎓').setStyle(ButtonStyle.Primary)),
+      new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setStyle(ButtonStyle.Primary)),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setEmoji('📋').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setEmoji('👤').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setEmoji('📖').setStyle(ButtonStyle.Secondary))],
+      new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setStyle(ButtonStyle.Secondary))],
 });
 
 /* ---------- карточка кураторства ---------- */
 const TITLE = {
-  active: '🎓 Кураторство', pending: '🎓 Кураторство', done: '✅ Кураторство завершено успешно',
+  active: 'Кураторство', pending: 'Кураторство', done: '✅ Кураторство завершено успешно',
   failed: '❌ Кураторство завершено неуспешно', refused: '🚫 Куратор отказался', cancelled: '⚪ Кураторство отменено',
 };
 const ALERT = {
   overdue: (m) => `⏰ **Срок истёк** ${msk(m.end_by)} — куратору нужно завершить кураторство, руководству — продлить или переназначить.`,
-  vacation: () => '🏖️ **Куратор в отпуске** — кураторство нужно переназначить или продлить.',
+  vacation: () => '⚠️ **Куратор в отпуске** — кураторство нужно переназначить или продлить.',
 };
 
 function cardEmbed(m) {
@@ -133,7 +133,7 @@ function cardEmbed(m) {
     .setFooter({ text: `№${m.id} • ${stamp(m.finished_ts ?? m.alert_ts ?? m.started_ts ?? m.created_ts)}` });
 }
 
-const btn = (id, label, emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
+const btn = (id, label, _emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style); // без смайликов на кнопках
 function rows(m) {
   if (OPEN.includes(m.status)) {
     return [new ActionRowBuilder().addComponents(
@@ -182,7 +182,7 @@ export async function refreshOpenMentorships(client) {
 const instructionRow = () => new ActionRowBuilder().addComponents(btn('mnt:instr', 'Инструкция', '📖', ButtonStyle.Secondary));
 /** ЛС куратору о назначении */
 const notifyMentor = (client, m) => sendDM(client, m.mentor_id, {
-  content: `🎓 Вам назначено кураторство над <@${m.mentee_id}> до ${msk(m.end_by)}.`, components: [instructionRow()],
+  content: `Вам назначено кураторство над <@${m.mentee_id}> до ${msk(m.end_by)}.`, components: [instructionRow()],
 });
 
 /* ---------- назначение ---------- */
@@ -203,7 +203,7 @@ async function createMentorship(client, { mentor, mentee, guild, byId, days, goa
                         goal,created_ts,start_by,end_by,status,started_ts) VALUES(?,?,?,?,?,?,?,?,?,?,?,'active',?)`)
     .run(mentor.id, mentee.id, byId, await nameIn(guild, mentor), mentor.username,
       await nameIn(guild, mentee), mentee.username, goal ?? null, now, now, now + days * 86400, now);
-  const m = await postCard(client, get(Number(r.lastInsertRowid)), `🎓 <@${mentor.id}>, вам назначено кураторство над <@${mentee.id}>.`);
+  const m = await postCard(client, get(Number(r.lastInsertRowid)), `<@${mentor.id}>, вам назначено кураторство над <@${mentee.id}>.`);
   if (byId !== mentor.id) await notifyMentor(client, m);
   return m;
 }
@@ -228,7 +228,7 @@ async function submitAdd(client, i, reqId) {
 }
 
 /* ---------- запрос куратора ---------- */
-const REQ_TITLE = { pending: '🙋 Запрос куратора', taken: '✅ Запрос закрыт — куратор найден', assigned: '✅ Запрос закрыт — куратор назначен',
+const REQ_TITLE = { pending: 'Запрос куратора', taken: '✅ Запрос закрыт — куратор найден', assigned: '✅ Запрос закрыт — куратор назначен',
   rejected: '❌ Запрос отклонён', cancelled: '⚪ Запрос отозван' };
 const REQ_COLOR = { pending: C.info, taken: C.success, assigned: C.success, rejected: C.danger, cancelled: C.muted };
 
@@ -295,7 +295,7 @@ async function takeRequest(client, i, r) {
   const mentee = await client.users.fetch(r.user_id);
   const m = await createMentorship(client, { mentor: i.user, mentee, guild: i.guild, byId: i.user.id, days: DEFAULT_DAYS });
   await closeRequest(client, r, 'taken', i.user.id, { mentorshipId: m.id });
-  await sendDM(client, r.user_id, { content: `🎓 Ваш запрос принят: куратор — <@${m.mentor_id}>, срок до ${msk(m.end_by)}.` });
+  await sendDM(client, r.user_id, { content: `Ваш запрос принят: куратор — <@${m.mentor_id}>, срок до ${msk(m.end_by)}.` });
 }
 
 async function submitRejectRequest(client, i, r) {
@@ -327,7 +327,7 @@ async function submitRefuse(client, i, id) {
   if (!canAct(i, m)) return deny(i, 'Отказаться может куратор или руководство.');
   await i.deferReply(EPH);
   await close(client, m, { status: 'refused', refuse_reason: i.fields.getTextInputValue('reason').trim() }, i.user.id);
-  return i.editReply(`🚫 Кураторство №${m.id} закрыто отказом. Назначить нового куратора — кнопкой на карточке.`);
+  return i.editReply(`✅ Кураторство №${m.id} закрыто отказом. Назначить нового куратора — кнопкой на карточке.`);
 }
 
 const finishModal = (m) =>
@@ -369,7 +369,7 @@ async function submitExtend(client, i, id) {
   const f = get(m.id);
   if (f.alert === 'overdue') { // пометка «срок истёк» снята — новая карточка, куратору снова упоминание
     db.prepare('UPDATE mentorships SET alert=NULL, alert_ts=NULL WHERE id=?').run(m.id);
-    await postCard(client, get(m.id), `⏰ <@${f.mentor_id}>, срок кураторства над <@${f.mentee_id}> продлён до ${msk(f.end_by)}.`);
+    await postCard(client, get(m.id), `<@${f.mentor_id}>, срок кураторства над <@${f.mentee_id}> продлён до ${msk(f.end_by)}.`);
   } else await refreshCard(client, f);
   return i.editReply(`✅ Срок продлён на ${h} ч — до ${msk(f.end_by)}.`);
 }
@@ -398,10 +398,10 @@ async function submitReassign(client, i, id) {
   db.prepare(`UPDATE mentorships SET mentor_id=?, mentor_name=?, mentor_tag=?, status='active', started_ts=?,
               start_by=?, end_by=?, reminded=0, alert=NULL, alert_ts=NULL WHERE id=?`)
     .run(user.id, await nameIn(i.guild, user), user.username, now, now, now + days * 86400, m.id);
-  const f = await postCard(client, get(m.id), `🔄 <@${user.id}>, вам передано кураторство над <@${m.mentee_id}> (было у <@${m.mentor_id}>).`);
+  const f = await postCard(client, get(m.id), `<@${user.id}>, вам передано кураторство над <@${m.mentee_id}> (было у <@${m.mentor_id}>).`);
   await notifyMentor(client, f);
-  await sendDM(client, m.mentor_id, { content: `🔄 Кураторство над <@${m.mentee_id}> передано <@${user.id}>.${reason ? `\nПричина: ${reason}` : ''}` });
-  return i.editReply(`🔄 Кураторство переназначено: <@${m.mentor_id}> → <@${user.id}>.`);
+  await sendDM(client, m.mentor_id, { content: `Кураторство над <@${m.mentee_id}> передано <@${user.id}>.${reason ? `\nПричина: ${reason}` : ''}` });
+  return i.editReply(`✅ Кураторство переназначено: <@${m.mentor_id}> → <@${user.id}>.`);
 }
 
 const cancelModal = (m) =>
@@ -414,7 +414,7 @@ async function submitCancel(client, i, id) {
   if (!m || !OPEN.includes(m.status)) return i.reply({ content: 'Это кураторство уже не активно.', ...EPH });
   await i.deferReply(EPH);
   await close(client, m, { status: 'cancelled', cancel_reason: i.fields.getTextInputValue('reason').trim() }, i.user.id);
-  return i.editReply(`🗑️ Кураторство над <@${m.mentee_id}> отменено.`);
+  return i.editReply(`✅ Кураторство над <@${m.mentee_id}> отменено.`);
 }
 
 /* ---------- мои кураторства, инструкция ---------- */
@@ -424,12 +424,12 @@ function mine(i) {
   const req = db.prepare(`SELECT * FROM mentor_requests WHERE user_id=? AND status='pending'`).get(i.user.id);
   if (!list.length && !req) return i.reply({ content: 'У вас нет кураторств.', ...EPH });
   const text = [
-    ...(req ? [`• 🙋 Запрос куратора №${req.id} ждёт куратора`] : []),
+    ...(req ? [`• Запрос куратора №${req.id} ждёт куратора`] : []),
     ...list.map((m) => (m.mentor_id === i.user.id
       ? `• **№${m.id}** — вы куратор → <@${m.mentee_id}> — ${STATUS[m.status]} — до ${mskDate(m.end_by)}`
       : `• **№${m.id}** — ваш куратор: <@${m.mentor_id}> — ${STATUS[m.status]} — до ${mskDate(m.end_by)}`)),
   ].join('\n');
-  return i.reply({ embeds: [new EmbedBuilder().setColor(COLOR).setTitle('📋 Мои кураторства').setDescription(text).setFooter({ text: stamp() })], ...EPH });
+  return i.reply({ embeds: [new EmbedBuilder().setColor(COLOR).setTitle('Мои кураторства').setDescription(text).setFooter({ text: stamp() })], ...EPH });
 }
 
 function instruction(i) {
@@ -437,7 +437,7 @@ function instruction(i) {
   const edit = can(i, 'mentoring_text')
     ? [new ActionRowBuilder().addComponents(btn('mnt:instedit', 'Изменить текст', '✏️', ButtonStyle.Secondary))] : [];
   return i.reply({
-    embeds: [new EmbedBuilder().setColor(C.info).setTitle('📖 Инструкция по кураторству')
+    embeds: [new EmbedBuilder().setColor(C.info).setTitle('Инструкция по кураторству')
       .setDescription(text || 'Инструкция пока не заполнена.').setFooter({ text: stamp() })],
     components: edit, ...EPH,
   });
@@ -523,12 +523,12 @@ function activeView(i, page = 0) {
   const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
   page = Math.min(Math.max(page, 0), pages - 1);
   const shown = list.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
-  const mark = (m) => (m.alert === 'overdue' ? '⏰ ' : m.alert === 'vacation' ? '🏖️ ' : '');
-  const e = new EmbedBuilder().setColor(C.success).setTitle(`📋 Активные кураторства: ${list.length}`)
+  const mark = (m) => (m.alert === 'overdue' ? '⏰ ' : m.alert === 'vacation' ? '⚠️ ' : '');
+  const e = new EmbedBuilder().setColor(C.success).setTitle(`Активные кураторства: ${list.length}`)
     .setDescription([
       ...shown.map((m) => `${mark(m)}**№${m.id}** <@${m.mentor_id}> → <@${m.mentee_id}> — до ${mskDate(m.end_by)}`),
       ...(list.length ? [] : ['Сейчас нет действующих кураторств.']),
-      ...(waiting ? ['', `🙋 Запросов ждут куратора: **${waiting}**`] : []),
+      ...(waiting ? ['', `Запросов ждут куратора: **${waiting}**`] : []),
     ].join('\n'))
     .setFooter({ text: pages > 1 ? `Стр. ${page + 1}/${pages} • ${stamp()}` : stamp() });
   const components = [];
@@ -564,7 +564,7 @@ export async function checkMentoring(client) {
   for (const m of db.prepare(`SELECT * FROM mentorships WHERE status IN ('pending','active') AND reminded=0 AND end_by>? AND end_by<=?`)
     .all(now, now + 86400)) {
     db.prepare('UPDATE mentorships SET reminded=1 WHERE id=?').run(m.id);
-    await sendDM(client, m.mentor_id, { content: `⏰ Кураторство над <@${m.mentee_id}> заканчивается ${msk(m.end_by)} — осталось меньше суток.` });
+    await sendDM(client, m.mentor_id, { content: `Кураторство над <@${m.mentee_id}> заканчивается ${msk(m.end_by)} — осталось меньше суток.` });
   }
   for (const m of db.prepare(`SELECT * FROM mentorships WHERE status IN ('pending','active')`).all()) {
     const away = onLeave(m.mentor_id);

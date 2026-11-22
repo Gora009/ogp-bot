@@ -138,7 +138,7 @@ const ACTION = {
   debug_forum: 'отлаживать парсер', check_deadlines: 'проверять дедлайны',
   check_responsible: 'проверять ответственных', curators: 'просматривать кураторства',
 };
-export const denyText = (command, perm) => `❌ ${WHO[perm] ?? 'Нет прав:'} ${ACTION[command] ?? 'использовать эту команду'}.`;
+export const denyText = (command, perm) => `⛔ ${WHO[perm] ?? 'Нет прав:'} ${ACTION[command] ?? 'использовать эту команду'}.`;
 
 /** Старший состав: право «Старший состав» или руководство */
 export const isSenior = (i) => can(i, 'senior') || can(i, 'approve');

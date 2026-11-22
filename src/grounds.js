@@ -241,7 +241,7 @@ export function groundsEmbed(c, found, ai) {
   return new EmbedBuilder().setColor(C.warn).setTitle('⚠️ Возможные основания для отказа')
     .setDescription(`[Ст. 6 ч. 1 Регламента](${reglamentUrl()})\n\n${lines.join('\n\n')}`.slice(0, 3800) +
       '\n\n-# Подсказка бота — решение принимает исполнитель.')
-    .setFooter({ text: `${stamp()}${ai ? '' : ' • без ИИ: проверены только форма, повтор и мат'}` });
+    .setFooter({ text: `${stamp()}` });
 }
 
 /** Сохранённые основания жалобы; null — не проверялась или ничего не найдено */

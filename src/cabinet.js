@@ -26,18 +26,18 @@ function page(rows, p) {
 }
 
 function buttons(view, period, p) {
-  const nav = (k, emoji, label) => new ButtonBuilder().setCustomId(`cab:${k}:${period}:0`).setLabel(label).setEmoji(emoji)
+  const nav = (k, emoji, label) => new ButtonBuilder().setCustomId(`cab:${k}:${period}:0`).setLabel(label)
     .setStyle(ButtonStyle.Secondary);
   return [
     new ActionRowBuilder().addComponents(
       nav('complaints', '📋', 'Жалобы'), nav('cases', '📁', 'Дела'), nav('vacation', '🏖️', 'Отпуск'),
       nav('load', '📊', 'Нагрузка'), nav('vacations', '📈', 'Отпуска')),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p - 1}:prev`).setEmoji('◀️').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p + 1}:next`).setEmoji('▶️').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(`cab:${view}:week:0:f`).setLabel('Неделя').setEmoji('📅').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`cab:${view}:month:0:f`).setLabel('Месяц').setEmoji('📅').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`cab:${view}:all:0:f`).setLabel('Всё').setEmoji('📊').setStyle(ButtonStyle.Secondary)),
+      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p - 1}:prev`).setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p + 1}:next`).setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`cab:${view}:week:0:f`).setLabel('Неделя').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`cab:${view}:month:0:f`).setLabel('Месяц').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`cab:${view}:all:0:f`).setLabel('Всё').setStyle(ButtonStyle.Secondary)),
   ];
 }
 
@@ -104,25 +104,25 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
     const total = db.prepare('SELECT COUNT(*) n FROM complaints WHERE assignee_id=?').get(uid).n;
     const cases = db.prepare('SELECT COUNT(*) n FROM cases WHERE prosecutor_id=?').get(uid).n;
     e.setTitle(`Личный кабинет — ${name}`).setThumbnail(i.user.displayAvatarURL()).addFields(
-      { name: 'Должность', value: `⭐ ${position(i.member)}`, inline: true },
+      { name: 'Должность', value: position(i.member), inline: true },
       { name: 'Статус', value: isOnVacation(uid) ? '🏖️ В отпуске' : '✅ На службе', inline: true },
       { name: '​', value: '​', inline: true },
-      { name: '📋 Активные жалобы', value: String(active), inline: true },
-      { name: '📋 Всего жалоб', value: String(total), inline: true },
-      { name: '📁 Всего дел', value: String(cases), inline: true },
+      { name: 'Активные жалобы', value: String(active), inline: true },
+      { name: 'Всего жалоб', value: String(total), inline: true },
+      { name: 'Всего дел', value: String(cases), inline: true },
     ).setFooter({ text: 'Используйте кнопки ниже для навигации' });
   } else if (view === 'complaints') {
     const rows = db.prepare('SELECT * FROM complaints WHERE assignee_id=? ORDER BY created_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('📋 Мои жалобы').setDescription(pg.items.map((c) =>
+    e.setTitle('Мои жалобы').setDescription(pg.items.map((c) =>
       `${COMPLAINT_DOT(c)} **${linked(`№${c.number ?? '?'}`, messageUrl(i.client, 'complaint', c.thread_id, i.guildId) ?? c.url)}** | ${mskDate(c.created_ts)}\n└ ${safeText(clip(c.title ?? '', 48))}`).join('\n\n') || 'Нет жалоб')
       .setFooter({ text: `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` });
   } else if (view === 'cases') {
     const rows = db.prepare('SELECT * FROM cases WHERE prosecutor_id=? ORDER BY created_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('📁 Мои дела').setDescription(pg.items.map((c) =>
+    e.setTitle('Мои дела').setDescription(pg.items.map((c) =>
       `${(CASE_STATUS[c.status] ?? '•').split(' ')[0]} **${linked(c.uin, messageUrl(i.client, 'case', c.uin, i.guildId))}** | ${mskDate(c.created_ts)}\n└ ${safeText(clip(c.accused ?? '—', 48))}`).join('\n\n') ||
       'Нет уголовных дел')
       .setFooter({ text: `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` });
@@ -130,7 +130,7 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
     const rows = db.prepare('SELECT * FROM vacations WHERE user_id=? ORDER BY start_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('🏖️ История отпусков').setDescription(pg.items.map((v) =>
+    e.setTitle('История отпусков').setDescription(pg.items.map((v) =>
       `${vacDot(v)} **ID: ${v.id}**\n└ ${mskDate(v.start_ts)} — ${mskDate(v.end_ts)}`).join('\n') || 'Нет истории отпусков')
       .setFooter({ text: pg.pages > 1 ? `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` : stamp() });
   } else if (view === 'load') {
@@ -142,12 +142,12 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
                           FROM complaints WHERE status!='old' AND created_ts>=?`).get(from);
     const eff = s.closed ? `${Math.round(((s.clean ?? 0) / s.closed) * 100)}%` : '—';
     const avg = s.avg_close ? `${(s.avg_close / 3600).toFixed(1)}ч` : '—';
-    e.setTitle('📊 Статистика нагрузки').setDescription([
-      `📊 **Период:** ${PERIODS[period]}`, '',
+    e.setTitle('Статистика нагрузки').setDescription([
+      `**Период:** ${PERIODS[period]}`, '',
       '**Общая статистика:**',
       `• 🔔 Новых: **${s.fresh ?? 0}**`, `• 📋 В работе: **${s.work ?? 0}**`,
       `• ✅ Закрыто: **${s.closed ?? 0}**`, `• ⏰ Просрочено: **${s.overdue ?? 0}**`, '',
-      '**Метрики:**', `• ⏰ Средний срок закрытия: **${avg}**`, `• 📈 Эффективность: **${eff}**`,
+      '**Метрики:**', `• Средний срок закрытия: **${avg}**`, `• Эффективность: **${eff}**`,
     ].join('\n')).setFooter({ text: stamp() });
     // график: активные и закрытые по исполнителям (самые нагруженные)
     const per = db.prepare(`SELECT assignee_id id, SUM(status IN ('assigned','accepted')) active, SUM(status='closed') closed
@@ -178,14 +178,14 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
                           FROM vacations WHERE created_ts>=?`).get(n, n, n, n, from);
     const now = db.prepare(`SELECT user_id FROM vacations WHERE status='approved' AND start_ts<=? AND end_ts>=?`).all(n, n)
       .map((v) => (names.has(v.user_id) ? safeText(names.get(v.user_id)) : `<@${v.user_id}>`));
-    e.setTitle('📈 Статистика отпусков').setDescription([
-      `📈 **Период:** ${PERIODS[period]}`, '',
+    e.setTitle('Статистика отпусков').setDescription([
+      `**Период:** ${PERIODS[period]}`, '',
       '**Статистика отпусков:**',
       `• ⏳ Ожидают одобрения: **${s.pending ?? 0}**`, `• ✅ Одобрено: **${s.upcoming ?? 0}**`,
       `• 🏖️ Активно сейчас: **${s.active ?? 0}**`, `• ✔️ Завершено: **${s.done ?? 0}**`,
       `• ❌ Отклонено: **${s.rejected ?? 0}**`, `• 🚫 Отменено: **${s.cancelled ?? 0}**`, '',
-      `📅 **Всего дней отпусков:** ${Math.round(s.days ?? 0)}`, '',
-      '🏖️ **Сейчас в отпуске:**', now.join('\n') || 'Никого',
+      `**Всего дней отпусков:** ${Math.round(s.days ?? 0)}`, '',
+      '**Сейчас в отпуске:**', now.join('\n') || 'Никого',
     ].join('\n')).setFooter({ text: stamp() });
     const parts = [['Одобр', s.upcoming, 'rgb(84,160,214)'], ['Актив', s.active, 'rgb(87,242,135)'],
       ['Заверш', s.done, 'rgb(160,170,180)'], ['Откл', s.rejected, 'rgb(237,66,69)']];
@@ -215,7 +215,7 @@ export const cabinet = (client, i) => i.reply({ ...withLogo(render(i), 'main'), 
 export async function handleCab(client, i) {
   const [, view, period, p, flag] = i.customId.split(':');
   // Неделя / Месяц / Всё — только в «Нагрузке» и «Отпусках»
-  if (flag === 'f' && !STATS.has(view)) return i.reply({ content: '❌ Фильтр доступен только для статистики.', ...EPH });
+  if (flag === 'f' && !STATS.has(view)) return i.reply({ content: '⚠️ Фильтр доступен только для статистики.', ...EPH });
   const v = ['main', 'complaints', 'cases', 'vacation', 'load', 'vacations'].includes(view) ? view : 'main';
   const per = Object.hasOwn(PERIODS, period) ? period : 'all';
   return i.update(withLogo(render(i, v, per, Number(p) || 0, loadNames(i, namesNeeded(v, per))), v));

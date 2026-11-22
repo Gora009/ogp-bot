@@ -32,7 +32,7 @@ const numberOf = (c) => (c.number?.startsWith(NO_NUMBER) ? 'без номера'
 export function caseEmbed(c) {
   const e = new EmbedBuilder()
     .setColor(STATUS_COLOR[c.status] ?? COLOR)
-    .setTitle(`📁 Уголовное дело — УИН ${c.uin}`)
+    .setTitle(`Уголовное дело — УИН ${c.uin}`)
     .addFields(
       { name: 'Номер дела', value: numberOf(c), inline: true },
       { name: 'Статус', value: STATUS[c.status], inline: true },
@@ -59,7 +59,7 @@ function newUin() {
 /** Карточка дела в канале проверки: до решения — все реквизиты, после — статус и «Проверил» */
 export function reviewEmbed(c) {
   const doc = docLink(c.document);
-  const e = new EmbedBuilder().setTitle(`📁 Уголовное дело — УИН ${c.uin}`);
+  const e = new EmbedBuilder().setTitle(`Уголовное дело — УИН ${c.uin}`);
   if (c.status === 'pending') {
     // как в оригинале: строки, жёлтая полоса — дело ждёт решения
     return e.setColor(C.warn).setDescription([
@@ -107,7 +107,7 @@ function decisionEmbed(c) {
   const action = c.status === 'approved' && c.action ? ` · ${actionText(c)}` : '';
   const who = reviewerName(c.decided_by);
   return new EmbedBuilder().setColor(c.status === 'rework' ? C.brand : STATUS_COLOR[c.status] ?? COLOR)
-    .setTitle(`📁 Дело ${c.uin} — ${STATUS[c.status]}${action}`.slice(0, 256))
+    .setTitle(`Дело ${c.uin} — ${STATUS[c.status]}${action}`.slice(0, 256))
     .setDescription([
       `**Номер:** ${numberOf(c)}`,
       `**Обвиняемый:** ${safeText(c.accused ?? '—')}`,
@@ -218,12 +218,12 @@ export async function registerCase(client, i) {
 }
 
 export const caseRegisterPanelPayload = () => ({
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('📂 Уголовные дела').setDescription(
-    '**Регистрация дела:**\nНажмите кнопку «Зарегистрировать» для внесения нового дела в реестр.\n\n' +
-    '**Запрос дела:**\nНажмите «Запросить» для получения информации о деле по УИН или номеру.').setFooter({ text: stamp() })],
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Уголовные дела').setDescription(
+    '**Регистрация дела:**\nВнести новое дело в реестр.\n\n' +
+    '**Запрос дела:**\nИнформация о деле по УИН или номеру.').setFooter({ text: stamp() })],
   components: [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('case:regnew').setLabel('Зарегистрировать дело').setEmoji('📝').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('case:req').setLabel('Запросить дело').setEmoji('🔍').setStyle(ButtonStyle.Secondary))],
+    new ButtonBuilder().setCustomId('case:regnew').setLabel('Зарегистрировать дело').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('case:req').setLabel('Запросить дело').setStyle(ButtonStyle.Secondary))],
 });
 
 const regField = (id, label, placeholder, required = true) =>
@@ -257,7 +257,7 @@ export async function caseInfo(client, i) {
 export async function casesStats(client, i) {
   const by = Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM cases GROUP BY status').all().map((r) => [r.status, r.n]));
   const total = Object.values(by).reduce((s, n) => s + n, 0);
-  const e = new EmbedBuilder().setColor(COLOR).setTitle('📁 Статистика уголовных дел')
+  const e = new EmbedBuilder().setColor(COLOR).setTitle('Статистика уголовных дел')
     .setDescription(`**Всего зарегистрировано:** ${total}`)
     .addFields(
       { name: '⏳ На рассмотрении', value: String(by.pending ?? 0), inline: true },
@@ -275,7 +275,7 @@ export function caseLines(rows) {
 export async function myCases(client, i) {
   const rows = db.prepare('SELECT * FROM cases WHERE prosecutor_id=? ORDER BY created_ts DESC LIMIT 25').all(i.user.id);
   if (!rows.length) return i.reply({ content: 'У вас нет зарегистрированных дел.', ...EPH });
-  const e = new EmbedBuilder().setColor(COLOR).setTitle('📁 Мои уголовные дела')
+  const e = new EmbedBuilder().setColor(COLOR).setTitle('Мои уголовные дела')
     .setDescription(caseLines(rows)).setFooter({ text: stamp() });
   return i.reply({ embeds: [e], ...EPH });
 }
@@ -319,8 +319,8 @@ async function submitRequest(client, i) {
   await sendAll(client, reviewChannels, {
     embeds: [requestCard(db.prepare('SELECT * FROM case_requests WHERE id=?').get(id), c)],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`case:ra:${id}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`case:rd:${id}`).setLabel('Отклонить').setEmoji('❌').setStyle(ButtonStyle.Danger))],
+      new ButtonBuilder().setCustomId(`case:ra:${id}`).setLabel('Одобрить').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`case:rd:${id}`).setLabel('Отклонить').setStyle(ButtonStyle.Danger))],
   }, { kind: 'creq', ref: id });
   return i.editReply('Запрос отправлен. После одобрения информация придёт вам в ЛС.');
 }
@@ -333,13 +333,13 @@ async function submitRequest(client, i) {
 function requestCard(r, c, decidedBy = null, dmOk = true) {
   const head = [`**Запрашивал:** <@${r.requester_id}>`, `**Номер дела:** ${numberOf(c)}`];
   if (r.status === 'pending') {
-    return new EmbedBuilder().setColor(C.info).setTitle('📨 Запрос дела')
+    return new EmbedBuilder().setColor(C.info).setTitle('Запрос дела')
       .setDescription([...head, `**УИН:** ${c.uin}`, `**Прокурор по делу:** <@${c.prosecutor_id}>`].join('\n'))
       .setFooter({ text: stamp(r.created_ts) });
   }
   const ok = r.status === 'approved';
   const dmLine = !dmOk ? '⚠️ Не удалось написать в ЛС — у пользователя закрыты личные сообщения.'
-    : ok ? '📬 Информация отправлена в ЛС.' : '📭 Запрашивающий уведомлён в ЛС.';
+    : ok ? 'Информация отправлена в ЛС.' : 'Запрашивающий уведомлён в ЛС.';
   return new EmbedBuilder().setColor(ok ? C.success : C.danger).setTitle(ok ? '✅ Запрос одобрен' : '❌ Запрос отклонён')
     .setDescription([...head, `**${ok ? 'Одобрил' : 'Отклонил'}:** <@${decidedBy}>`, '', dmLine].join('\n'))
     .setFooter({ text: stamp() });
@@ -381,7 +381,7 @@ async function finalize(client, i, c, status, comment, action = null, value = nu
 const approveRows = (uin) => [
   new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder().setCustomId(`case:apa:${uin}`).setPlaceholder('Действие по одобренному делу...')
-      .addOptions(Object.entries(ACTIONS).map(([value, a]) => ({ label: a.label, value, emoji: a.emoji })))),
+      .addOptions(Object.entries(ACTIONS).map(([value, a]) => ({ label: a.label, value })))),
   new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`case:apx:${uin}`).setLabel('◀ Назад').setStyle(ButtonStyle.Secondary)),
 ];
@@ -433,11 +433,11 @@ async function submitRework(client, i) {
 
 /* ---------- панель «Запрос уголовных дел» ---------- */
 export const requestPanelPayload = () => ({
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('📂 Запрос уголовных дел')
-    .setDescription('**Запрос дела:**\nНажмите кнопку для получения информации о деле по УИН или номеру.\n\n' +
-      'После одобрения запроса информация будет отправлена вам в ЛС.').setFooter({ text: stamp() })],
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Запрос уголовных дел')
+    .setDescription('**Запрос дела:**\nИнформация о деле по УИН или номеру.\n\n' +
+      'После одобрения запроса информация придёт вам в ЛС.').setFooter({ text: stamp() })],
   components: [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('case:req').setLabel('🔍 Запросить дело').setStyle(ButtonStyle.Primary))],
+    new ButtonBuilder().setCustomId('case:req').setLabel('Запросить дело').setStyle(ButtonStyle.Primary))],
 });
 
 /* ---------- роутер ---------- */
@@ -518,7 +518,7 @@ async function retireCards(client, c, cards, sent) {
     const fresh = sent.find((x) => x.channelId === old.channel_id) ?? sent[0];
     const link = fresh ? `[новая карточка](https://discord.com/channels/${fresh.guildId}/${fresh.channelId}/${fresh.id})` : 'новая карточка ниже';
     const e = EmbedBuilder.from(reviewEmbed(c).toJSON()).setColor(C.muted);
-    e.setDescription(`${e.data.description ?? ''}\n\n↪️ **Подано повторно** — ${link}`);
+    e.setDescription(`${e.data.description ?? ''}\n\n**Подано повторно** — ${link}`);
     await m.edit({ embeds: [e], components: [] }).catch(() => {});
   }
 }
@@ -542,7 +542,7 @@ function historyView(c, page) {
     `**Прокурор:** <@${c.prosecutor_id}>`,
     `**Сейчас:** ${STATUS[c.status]}`,
     '',
-    `## ${n === 0 ? '📝 Подача' : '↪️ Повторная подача'} ${n + 1} из ${total}`,
+    `## ${n === 0 ? 'Подача' : 'Повторная подача'} ${n + 1} из ${total}`,
   ];
   if (sub) {
     lines.push(`**Подано:** ${msk(sub.ts)} MSK — <@${sub.by_id}>`,
@@ -556,7 +556,7 @@ function historyView(c, page) {
     lines.push(`**Решение:** ${HIST_DECISION[d.status] ?? d.status}${act}`, `**Проверил:** ${d.by_id ? `<@${d.by_id}>` : '—'} — ${msk(d.ts)} MSK`);
     if (d.comment) lines.push(`**${COMMENT_LABEL[d.status] ?? 'Комментарий'}:** ${safeText(d.comment)}`);
   }
-  const e = new EmbedBuilder().setColor(STATUS_COLOR[c.status] ?? COLOR).setTitle(`📁 История дела ${numberOf(c)}`.slice(0, 256))
+  const e = new EmbedBuilder().setColor(STATUS_COLOR[c.status] ?? COLOR).setTitle(`История дела ${numberOf(c)}`.slice(0, 256))
     .setDescription(lines.join('\n').slice(0, 4000))
     .setFooter({ text: `Подач: ${total} • ${stamp()}` });
   const nav = new ActionRowBuilder().addComponents(

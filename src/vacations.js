@@ -17,19 +17,19 @@ const getVac = (id) => db.prepare('SELECT * FROM vacations WHERE id=?').get(id);
 
 /* ---------- панель «Отпуска и увольнения» ---------- */
 export const vacationsPanelPayload = () => ({
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('🏖️ Отпуска и увольнения').setDescription(
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Отпуска и увольнения').setDescription(
     '**Отпуск:**\nНажмите кнопку для подачи заявки на отпуск.\n\n' +
     '**Увольнение:**\nНажмите кнопку для подачи заявления на увольнение.\n\n' +
-    '**Важно:**\n• Заявки должны быть одобрены СГП, ЗГП или ГП\n• Роль «Отпуск» выдаётся автоматически в день начала\n' +
+    '**Важно:**\n• Заявки должны быть одобрены СГП, ЗГП или ГП\n' +
     '• Во время отпуска вам не будут назначаться жалобы').setFooter({ text: stamp() })],
   components: [new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('vac:new').setLabel('Подать заявку на отпуск').setEmoji('🏖️').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('vac:mine').setLabel('Мои отпуска').setEmoji('📋').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('res:new').setLabel('Заявление на увольнение').setEmoji('📄').setStyle(ButtonStyle.Danger))],
+    new ButtonBuilder().setCustomId('vac:new').setLabel('Подать заявку на отпуск').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('vac:mine').setLabel('Мои отпуска').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('res:new').setLabel('Заявление на увольнение').setStyle(ButtonStyle.Danger))],
 });
 
 const requestEmbed = (v) =>
-  new EmbedBuilder().setColor(COLOR).setTitle('🏖️ Заявка на отпуск')
+  new EmbedBuilder().setColor(COLOR).setTitle('Заявка на отпуск')
     .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}\n**Причина:** ${safeText(v.reason || '—')}`)
     .setFooter({ text: stamp(v.created_ts) });
 
@@ -91,8 +91,8 @@ async function submitVacation(client, i) {
     content: pingIn(ch, roleIdsWith('approve')) || undefined,
     embeds: [requestEmbed(v)],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`vac:ok:${v.id}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId(`vac:no:${v.id}`).setLabel('Отклонить').setEmoji('❌').setStyle(ButtonStyle.Danger))],
+      new ButtonBuilder().setCustomId(`vac:ok:${v.id}`).setLabel('Одобрить').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`vac:no:${v.id}`).setLabel('Отклонить').setStyle(ButtonStyle.Danger))],
   }), { kind: 'vac', ref: v.id });
   if (sent[0]) db.prepare('UPDATE vacations SET channel_id=?, message_id=? WHERE id=?').run(sent[0].channelId, sent[0].id, v.id);
   if (!i.isFromMessage()) await i.deleteReply().catch(() => {}); // /vacation: убираем «бот думает…»
@@ -108,12 +108,12 @@ function myView(userId, note = '') {
   const open = rows.filter(isOpen).slice(0, 10);
   const past = rows.filter((v) => !open.includes(v)).slice(0, 15);
   const line = (v) => `${range(v)} — ${VAC_STATUS[v.status]}${v.reject_reason ? ` (${safeText(v.reject_reason)})` : ''}`;
-  const c = new ContainerBuilder().setAccentColor(COLOR).addTextDisplayComponents(text('## 📋 Мои отпуска'));
+  const c = new ContainerBuilder().setAccentColor(COLOR).addTextDisplayComponents(text('## Мои отпуска'));
   if (!rows.length) c.addTextDisplayComponents(text('У вас пока нет заявок на отпуск.'));
   for (const v of open) {
     c.addTextDisplayComponents(text(`**${line(v)}**`));
     c.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`vac:mcx:${v.id}`)
-      .setLabel('Отменить отпуск').setEmoji('🚫').setStyle(ButtonStyle.Danger)));
+      .setLabel('Отменить отпуск').setStyle(ButtonStyle.Danger)));
   }
   if (past.length) c.addTextDisplayComponents(text(`**История**\n${past.map((v) => `• ${line(v)}`).join('\n')}`));
   if (note) c.addTextDisplayComponents(text(`-# ${note}`));
@@ -124,7 +124,7 @@ const myVacations = (i) => i.reply({ ...myView(i.user.id), flags: MessageFlags.I
 
 /** Кнопка «Отменить отпуск» под одобренной заявкой (видна в канале заявок) */
 const cancelRow = (v) => [new ActionRowBuilder().addComponents(
-  new ButtonBuilder().setCustomId(`vac:cx:${v.id}`).setLabel('Отменить отпуск').setEmoji('🚫').setStyle(ButtonStyle.Secondary))];
+  new ButtonBuilder().setCustomId(`vac:cx:${v.id}`).setLabel('Отменить отпуск').setStyle(ButtonStyle.Secondary))];
 
 /**
  * Сообщение заявки в канале. Для заявок, поданных до того, как бот стал его запоминать, —
@@ -266,7 +266,7 @@ export async function vacations(client, i) {
   // ID — номер заявки на отпуск (тот же номер — в «Истории отпусков» кабинета)
   const text = fitLines(rows.map((r) => `${r.start_ts <= n ? '🏖️' : '✅'} **ID: ${r.id}** — <@${r.user_id}>\n└ ${range(r)}`));
   return i.reply({
-    embeds: [new EmbedBuilder().setColor(COLOR).setTitle('🏖️ Отпуска')
+    embeds: [new EmbedBuilder().setColor(COLOR).setTitle('Отпуска')
       .setDescription(text || 'Активных отпусков нет.').setFooter({ text: stamp() })],
     ...EPH,
   });
