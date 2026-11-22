@@ -113,9 +113,10 @@ const ALERT = {
   vacation: () => '⚠️ **Куратор в отпуске** — кураторство нужно переназначить или продлить.',
 };
 
-function cardEmbed(m) {
+/** full — подробно (кнопка «Инфо»); на закрытой карточке в канале — только кто кого курировал */
+function cardEmbed(m, full = false) {
   const open = OPEN.includes(m.status);
-  const lines = [
+  const lines = !open && !full ? [`**Куратор:** <@${m.mentor_id}>`, `**Курируемый:** <@${m.mentee_id}>`] : [
     `**Куратор:** <@${m.mentor_id}>`,
     `**Курируемый:** <@${m.mentee_id}>`,
     open ? `**Срок:** до ${msk(m.end_by)} (<t:${m.end_by}:R>)` : `**Срок был:** ${msk(m.started_ts ?? m.created_ts)} — ${msk(m.end_by)}`,
@@ -142,8 +143,9 @@ function rows(m) {
       btn(`mnt:mg:${m.id}`, 'Управление', '⚙️', ButtonStyle.Secondary))];
   }
   // куратор отказался — курируемому всё ещё нужен куратор
-  if (m.status === 'refused') return [new ActionRowBuilder().addComponents(btn(`mnt:readd:${m.mentee_id}`, 'Назначить заново', '➕', ButtonStyle.Primary))];
-  return [];
+  const info = btn(`mnt:inf:${m.id}`, 'Инфо', 'ℹ️', ButtonStyle.Secondary);
+  if (m.status === 'refused') return [new ActionRowBuilder().addComponents(btn(`mnt:readd:${m.mentee_id}`, 'Назначить заново', '➕', ButtonStyle.Primary), info)];
+  return [new ActionRowBuilder().addComponents(info)];
 }
 /** content — текст над карточкой (упоминания); сохраняется, чтобы перерисовка после обновления бота его не стёрла */
 const payload = (m) => ({ content: m.content || '', embeds: [cardEmbed(m)], components: rows(m) });
@@ -174,7 +176,9 @@ async function refreshCard(client, m) {
 
 /** При запуске перерисовывает карточки идущих кураторств — после обновления бота они сразу в новом виде */
 export async function refreshOpenMentorships(client) {
-  for (const m of db.prepare(`SELECT * FROM mentorships WHERE status IN ('pending','active') AND message_id IS NOT NULL`).all()) {
+  // идущие и закрытые за последние 30 дней (у закрытых карточка короткая, подробности — в «Инфо»)
+  for (const m of db.prepare(`SELECT * FROM mentorships WHERE message_id IS NOT NULL
+                              AND (status IN ('pending','active') OR finished_ts >= ?)`).all(nowTs() - 30 * 86400)) {
     await refreshCard(client, m);
   }
 }
@@ -496,6 +500,8 @@ export async function handleMentoring(client, i) {
 
   const m = action === 'pick' ? get(Number(i.values[0])) : get(id);
   if (!m) return i.reply({ content: 'Кураторство не найдено.', ...EPH });
+  // подробности — и у закрытого кураторства
+  if (action === 'inf') return i.reply({ embeds: [cardEmbed(m, true)], components: canManage(i) && OPEN.includes(m.status) ? manageRows(m) : [], ...EPH });
   if (!OPEN.includes(m.status)) {
     // карточка устарела (закрыли, пока она висела) — на карточке показываем итог
     return i.isFromMessage?.() && action !== 'pick' && mirrorsOf('mnt', m.id).some((x) => x.message_id === i.message.id)
@@ -511,7 +517,6 @@ export async function handleMentoring(client, i) {
   if (action === 'no') return canAct(i, m) ? i.showModal(refuseModal(m)) : deny(i, 'Отказаться может куратор или руководство.');
   if (action === 'fin') return canAct(i, m) ? i.showModal(finishModal(m)) : deny(i, 'Завершить может куратор или руководство.');
   // старые кнопки «Инфо» на карточках до обновления
-  if (action === 'inf') return i.reply({ embeds: [cardEmbed(m)], components: canManage(i) ? manageRows(m) : [], ...EPH });
 }
 
 /* ---------- активные кураторства: кнопка на панели и /curators ---------- */
