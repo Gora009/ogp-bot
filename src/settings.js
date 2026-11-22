@@ -42,7 +42,7 @@ const label = (l) => {
  */
 function section(title, subtitle, body) {
   const c = new ContainerBuilder().setAccentColor(C.info)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**⚙️ Настройки бота**\n# ${title}\n-# ${subtitle}`));
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**Настройки бота**\n# ${title}\n-# ${subtitle}`));
   const blocks = [];
   let cur = null;
   for (const line of body) {
@@ -424,7 +424,7 @@ export async function handleSettings(client, i) {
   if (action === 'p') return i.update(view(client, arg));
   // серверы бота, область команд, сервер Прокуратуры, журнал — только «Полный доступ»
   if (['gdel', 'scope', 'logs'].includes(action) || (['m', 's'].includes(action) && ['guild', 'pg'].includes(arg))) {
-    if (!can(i, 'full')) return i.reply({ content: '❌ Только ГП может это менять.', ...EPH });
+    if (!can(i, 'full')) return i.reply({ content: '⛔ Только ГП может это менять.', ...EPH });
   }
 
   // доступ — только «Полный доступ»

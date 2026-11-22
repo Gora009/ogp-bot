@@ -832,7 +832,7 @@ export function resultEmbeds({ title, url, typeLabel, text, ai, cached, limited,
   const head = warnings.length ? `${warnings.map((w) => `⚠️ ${safeText(w)}`).join('\n')}\n\n` : '';
   const parts = pages(formatLines(text), 4000 - head.length);
   return parts.map((part, k) => new EmbedBuilder().setColor(flagged ? C.warn : C.details)
-    .setTitle(clip(`📄 ${typeLabel}${title ? ` — ${title}` : ''}`, 240) + (parts.length > 1 ? ` (${k + 1}/${parts.length})` : ''))
+    .setTitle(clip(`${typeLabel}${title ? ` — ${title}` : ''}`, 240) + (parts.length > 1 ? ` (${k + 1}/${parts.length})` : ''))
     .setURL(url)
     .setDescription((k ? '' : head) + part)
     .setFooter({ text: stamp() + note }));
@@ -874,7 +874,7 @@ function allow(userId) {
 /** Ответ виден только автору (и на сервере, и в ЛС), убрать — «Нажмите здесь, чтобы убрать его» от Discord */
 export async function analyze(client, i) {
   if (!await mayUseAI(client, i)) {
-    return i.reply({ content: '❌ Нет доступа к разбору документов.', plain: true, ...EPH });
+    return i.reply({ content: '⛔ Нет доступа к разбору документов.', plain: true, ...EPH });
   }
   const url = i.options.getString('url');
   const type = Object.hasOwn(TYPES, i.options.getString('type')) ? i.options.getString('type') : 'other';

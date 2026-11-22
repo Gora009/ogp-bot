@@ -34,9 +34,9 @@ function alertEmbed(c, kind, resolved = null) {
 
 const alertButtons = (c, kind) => [
   new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`c:${kind === 'respond' ? 'xr' : 'xc'}:${c.thread_id}`)
-    .setLabel(kind === 'respond' ? 'Продлить дедлайн ответа' : 'Продлить дедлайн закрытия').setEmoji('⏰').setStyle(ButtonStyle.Secondary)),
+    .setLabel(kind === 'respond' ? 'Продлить дедлайн ответа' : 'Продлить дедлайн закрытия').setStyle(ButtonStyle.Secondary)),
   new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`c:cl:${c.thread_id}`)
-    .setLabel('Закрыть жалобу').setEmoji('✅').setStyle(ButtonStyle.Success)),
+    .setLabel('Закрыть жалобу').setStyle(ButtonStyle.Success)),
 ];
 
 /** Кого упомянуть — только ответственных за дедлайны (люди, без ролей), как в оригинале.
@@ -78,5 +78,5 @@ export async function resolveAlerts(client, c, text, kind = null, card = null) {
   }
 }
 
-export const extendedText = (userId, h, until) => `⏰ Продлено на ${h} ч — <@${userId}>, новый срок: ${msk(until)}`;
+export const extendedText = (userId, h, until) => `Продлено на ${h} ч — <@${userId}>, новый срок: ${msk(until)}`;
 export const closedText = (userId) => (userId ? `✅ Жалоба закрыта — <@${userId}>` : '✅ Жалоба закрыта на форуме');
