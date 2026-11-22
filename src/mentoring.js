@@ -86,13 +86,13 @@ const addModal = (menteeId, reqId = null) =>
 
 /* ---------- панель ---------- */
 export const mentoringPanelPayload = () => ({
-  // три колонки растягивают карточку на всю ширину, кнопки — в два ряда: так они не шире карточки
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('🎓 Кураторство')
-    .setDescription('Кураторы для новых сотрудников и контроль сроков.')
-    .addFields(
-      { name: '🙋 Запросить', value: 'Заявка уйдёт кураторам', inline: true },
-      { name: '🎓 Назначить', value: 'СГП, ЗГП и ГП', inline: true },
-      { name: '⏰ Срок', value: `${DEFAULT_DAYS} дня по умолчанию`, inline: true })
+  // как панель «Отпуска и увольнения»; кнопки — в два ряда, чтобы не выходили за карточку
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('🎓 Кураторство').setDescription(
+    '**Кураторство:**\nКураторы для новых сотрудников и контроль сроков.\n\n' +
+    '**Назначение:**\nКуратора назначают СГП, ЗГП и ГП.\n\n' +
+    `**Важно:**\n• Срок кураторства по умолчанию — ${DEFAULT_DAYS} дня\n` +
+    '• За сутки до конца срока куратору придёт напоминание\n' +
+    '• Завершить кураторство — кнопкой на его карточке')
     .setFooter({ text: stamp() })],
   components: [
     new ActionRowBuilder().addComponents(
