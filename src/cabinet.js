@@ -26,18 +26,18 @@ function page(rows, p) {
 }
 
 function buttons(view, period, p) {
-  const nav = (k, emoji, label) => new ButtonBuilder().setCustomId(`cab:${k}:${period}:0`).setLabel(label)
+  const nav = (k, emoji, label) => new ButtonBuilder().setCustomId(`cab:${k}:${period}:0`).setLabel(label).setEmoji(emoji)
     .setStyle(ButtonStyle.Secondary);
   return [
     new ActionRowBuilder().addComponents(
       nav('complaints', '📋', 'Жалобы'), nav('cases', '📁', 'Дела'), nav('vacation', '🏖️', 'Отпуск'),
       nav('load', '📊', 'Нагрузка'), nav('vacations', '📈', 'Отпуска')),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p - 1}:prev`).setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p + 1}:next`).setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId(`cab:${view}:week:0:f`).setLabel('Неделя').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`cab:${view}:month:0:f`).setLabel('Месяц').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId(`cab:${view}:all:0:f`).setLabel('Всё').setStyle(ButtonStyle.Secondary)),
+      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p - 1}:prev`).setEmoji('◀️').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`cab:${view}:${period}:${p + 1}:next`).setEmoji('▶️').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`cab:${view}:week:0:f`).setLabel('Неделя').setEmoji('📅').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`cab:${view}:month:0:f`).setLabel('Месяц').setEmoji('📅').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`cab:${view}:all:0:f`).setLabel('Всё').setEmoji('📊').setStyle(ButtonStyle.Secondary)),
   ];
 }
 
@@ -115,14 +115,14 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
     const rows = db.prepare('SELECT * FROM complaints WHERE assignee_id=? ORDER BY created_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('Мои жалобы').setDescription(pg.items.map((c) =>
+    e.setTitle('📋 Мои жалобы').setDescription(pg.items.map((c) =>
       `${COMPLAINT_DOT(c)} **${linked(`№${c.number ?? '?'}`, messageUrl(i.client, 'complaint', c.thread_id, i.guildId) ?? c.url)}** | ${mskDate(c.created_ts)}\n└ ${safeText(clip(c.title ?? '', 48))}`).join('\n\n') || 'Нет жалоб')
       .setFooter({ text: `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` });
   } else if (view === 'cases') {
     const rows = db.prepare('SELECT * FROM cases WHERE prosecutor_id=? ORDER BY created_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('Мои дела').setDescription(pg.items.map((c) =>
+    e.setTitle('📁 Мои дела').setDescription(pg.items.map((c) =>
       `${(CASE_STATUS[c.status] ?? '•').split(' ')[0]} **${linked(c.uin, messageUrl(i.client, 'case', c.uin, i.guildId))}** | ${mskDate(c.created_ts)}\n└ ${safeText(clip(c.accused ?? '—', 48))}`).join('\n\n') ||
       'Нет уголовных дел')
       .setFooter({ text: `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` });
@@ -130,7 +130,7 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
     const rows = db.prepare('SELECT * FROM vacations WHERE user_id=? ORDER BY start_ts DESC').all(uid);
     const pg = page(rows, p);
     p = pg.n;
-    e.setTitle('История отпусков').setDescription(pg.items.map((v) =>
+    e.setTitle('🏖️ История отпусков').setDescription(pg.items.map((v) =>
       `${vacDot(v)} **ID: ${v.id}**\n└ ${mskDate(v.start_ts)} — ${mskDate(v.end_ts)}`).join('\n') || 'Нет истории отпусков')
       .setFooter({ text: pg.pages > 1 ? `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` : stamp() });
   } else if (view === 'load') {
@@ -142,7 +142,7 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
                           FROM complaints WHERE status!='old' AND created_ts>=?`).get(from);
     const eff = s.closed ? `${Math.round(((s.clean ?? 0) / s.closed) * 100)}%` : '—';
     const avg = s.avg_close ? `${(s.avg_close / 3600).toFixed(1)}ч` : '—';
-    e.setTitle('Статистика нагрузки').setDescription([
+    e.setTitle('📊 Статистика нагрузки').setDescription([
       `**Период:** ${PERIODS[period]}`, '',
       '**Общая статистика:**',
       `• 🔔 Новых: **${s.fresh ?? 0}**`, `• 📋 В работе: **${s.work ?? 0}**`,
@@ -178,7 +178,7 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
                           FROM vacations WHERE created_ts>=?`).get(n, n, n, n, from);
     const now = db.prepare(`SELECT user_id FROM vacations WHERE status='approved' AND start_ts<=? AND end_ts>=?`).all(n, n)
       .map((v) => (names.has(v.user_id) ? safeText(names.get(v.user_id)) : `<@${v.user_id}>`));
-    e.setTitle('Статистика отпусков').setDescription([
+    e.setTitle('📈 Статистика отпусков').setDescription([
       `**Период:** ${PERIODS[period]}`, '',
       '**Статистика отпусков:**',
       `• ⏳ Ожидают одобрения: **${s.pending ?? 0}**`, `• ✅ Одобрено: **${s.upcoming ?? 0}**`,

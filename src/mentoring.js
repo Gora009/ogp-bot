@@ -87,7 +87,7 @@ const addModal = (menteeId, reqId = null) =>
 /* ---------- панель ---------- */
 export const mentoringPanelPayload = () => ({
   // как панель «Отпуска и увольнения»; кнопки — в два ряда, чтобы не выходили за карточку
-  embeds: [new EmbedBuilder().setColor(C.info).setTitle('Кураторство').setDescription(
+  embeds: [new EmbedBuilder().setColor(C.info).setTitle('🎓 Кураторство').setDescription(
     '**Кураторство:**\nКураторы для новых сотрудников и контроль сроков.\n\n' +
     '**Назначение:**\nКуратора назначают СГП, ЗГП и ГП.\n\n' +
     `**Важно:**\n• Срок кураторства по умолчанию — ${DEFAULT_DAYS} дня\n` +
@@ -95,17 +95,17 @@ export const mentoringPanelPayload = () => ({
     .setFooter({ text: stamp() })],
   components: [
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setStyle(ButtonStyle.Primary)),
+      new ButtonBuilder().setCustomId('mnt:req').setLabel('Запросить куратора').setEmoji('🙋').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('mnt:add').setLabel('Назначить куратора').setEmoji('🎓').setStyle(ButtonStyle.Primary)),
     new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setStyle(ButtonStyle.Secondary))],
+      new ButtonBuilder().setCustomId('mnt:active').setLabel('Активные').setEmoji('📋').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:mine').setLabel('Мои').setEmoji('👤').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('mnt:instr').setLabel('Инструкция').setEmoji('📖').setStyle(ButtonStyle.Secondary))],
 });
 
 /* ---------- карточка кураторства ---------- */
 const TITLE = {
-  active: 'Кураторство', pending: 'Кураторство', done: '✅ Кураторство завершено успешно',
+  active: '🎓 Кураторство', pending: '🎓 Кураторство', done: '✅ Кураторство завершено успешно',
   failed: '❌ Кураторство завершено неуспешно', refused: '🚫 Куратор отказался', cancelled: '⚪ Кураторство отменено',
 };
 const ALERT = {
@@ -133,7 +133,7 @@ function cardEmbed(m) {
     .setFooter({ text: `№${m.id} • ${stamp(m.finished_ts ?? m.alert_ts ?? m.started_ts ?? m.created_ts)}` });
 }
 
-const btn = (id, label, _emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style); // без смайликов на кнопках
+const btn = (id, label, emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
 function rows(m) {
   if (OPEN.includes(m.status)) {
     return [new ActionRowBuilder().addComponents(
@@ -228,7 +228,7 @@ async function submitAdd(client, i, reqId) {
 }
 
 /* ---------- запрос куратора ---------- */
-const REQ_TITLE = { pending: 'Запрос куратора', taken: '✅ Запрос закрыт — куратор найден', assigned: '✅ Запрос закрыт — куратор назначен',
+const REQ_TITLE = { pending: '🙋 Запрос куратора', taken: '✅ Запрос закрыт — куратор найден', assigned: '✅ Запрос закрыт — куратор назначен',
   rejected: '❌ Запрос отклонён', cancelled: '⚪ Запрос отозван' };
 const REQ_COLOR = { pending: C.info, taken: C.success, assigned: C.success, rejected: C.danger, cancelled: C.muted };
 
@@ -429,7 +429,7 @@ function mine(i) {
       ? `• **№${m.id}** — вы куратор → <@${m.mentee_id}> — ${STATUS[m.status]} — до ${mskDate(m.end_by)}`
       : `• **№${m.id}** — ваш куратор: <@${m.mentor_id}> — ${STATUS[m.status]} — до ${mskDate(m.end_by)}`)),
   ].join('\n');
-  return i.reply({ embeds: [new EmbedBuilder().setColor(COLOR).setTitle('Мои кураторства').setDescription(text).setFooter({ text: stamp() })], ...EPH });
+  return i.reply({ embeds: [new EmbedBuilder().setColor(COLOR).setTitle('📋 Мои кураторства').setDescription(text).setFooter({ text: stamp() })], ...EPH });
 }
 
 function instruction(i) {
@@ -437,7 +437,7 @@ function instruction(i) {
   const edit = can(i, 'mentoring_text')
     ? [new ActionRowBuilder().addComponents(btn('mnt:instedit', 'Изменить текст', '✏️', ButtonStyle.Secondary))] : [];
   return i.reply({
-    embeds: [new EmbedBuilder().setColor(C.info).setTitle('Инструкция по кураторству')
+    embeds: [new EmbedBuilder().setColor(C.info).setTitle('📖 Инструкция по кураторству')
       .setDescription(text || 'Инструкция пока не заполнена.').setFooter({ text: stamp() })],
     components: edit, ...EPH,
   });
@@ -524,7 +524,7 @@ function activeView(i, page = 0) {
   page = Math.min(Math.max(page, 0), pages - 1);
   const shown = list.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
   const mark = (m) => (m.alert === 'overdue' ? '⏰ ' : m.alert === 'vacation' ? '⚠️ ' : '');
-  const e = new EmbedBuilder().setColor(C.success).setTitle(`Активные кураторства: ${list.length}`)
+  const e = new EmbedBuilder().setColor(C.success).setTitle(`📋 Активные кураторства: ${list.length}`)
     .setDescription([
       ...shown.map((m) => `${mark(m)}**№${m.id}** <@${m.mentor_id}> → <@${m.mentee_id}> — до ${mskDate(m.end_by)}`),
       ...(list.length ? [] : ['Сейчас нет действующих кураторств.']),

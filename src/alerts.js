@@ -34,9 +34,9 @@ function alertEmbed(c, kind, resolved = null) {
 
 const alertButtons = (c, kind) => [
   new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`c:${kind === 'respond' ? 'xr' : 'xc'}:${c.thread_id}`)
-    .setLabel(kind === 'respond' ? 'Продлить дедлайн ответа' : 'Продлить дедлайн закрытия').setStyle(ButtonStyle.Secondary)),
+    .setLabel(kind === 'respond' ? 'Продлить дедлайн ответа' : 'Продлить дедлайн закрытия').setEmoji('⏰').setStyle(ButtonStyle.Secondary)),
   new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`c:cl:${c.thread_id}`)
-    .setLabel('Закрыть жалобу').setStyle(ButtonStyle.Success)),
+    .setLabel('Закрыть жалобу').setEmoji('✅').setStyle(ButtonStyle.Success)),
 ];
 
 /** Кого упомянуть — только ответственных за дедлайны (люди, без ролей), как в оригинале.
