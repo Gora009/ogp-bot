@@ -347,6 +347,15 @@ async function close(client, m, fields, byId) {
   db.prepare(`UPDATE mentorships SET ${set}, finished_ts=?, closed_by=?, alert=NULL WHERE id=?`).run(...Object.values(fields), nowTs(), byId, m.id);
   return postCard(client, get(m.id), responsiblePing());
 }
+/**
+ * Увольнение: уходит куратор — «отказ» (на карточке кнопка «Назначить заново»), уходит курируемый — «отменено».
+ * byId — руководитель, одобривший увольнение.
+ */
+export function closeForLeave(client, m, who, byId) {
+  return who === 'mentor'
+    ? close(client, m, { status: 'refused', refuse_reason: 'Куратор уволился' }, byId)
+    : close(client, m, { status: 'cancelled', cancel_reason: 'Курируемый уволился' }, byId);
+}
 
 async function submitRefuse(client, i, id) {
   const m = get(id);
@@ -425,7 +434,7 @@ async function submitReassign(client, i, id) {
   db.prepare(`UPDATE mentorships SET mentor_id=?, mentor_name=?, mentor_tag=?, status='active', started_ts=?,
               start_by=?, end_by=?, reminded=0, alert=NULL, alert_ts=NULL WHERE id=?`)
     .run(user.id, await nameIn(i.guild, user), user.username, now, now, now + days * 86400, m.id);
-  const f = await postCard(client, get(m.id), `<@${user.id}>, вам передано кураторство над <@${m.mentee_id}> (было у <@${m.mentor_id}>).`);
+  const f = await postCard(client, get(m.id), `<@${user.id}>, вам передано кураторство над <@${m.mentee_id}>.`);
   await notifyMentor(client, f);
   await sendDM(client, m.mentor_id, { content: `Кураторство над <@${m.mentee_id}> передано <@${user.id}>.${reason ? `\nПричина: ${reason}` : ''}` });
   return i.editReply(`✅ Кураторство переназначено: <@${m.mentor_id}> → <@${user.id}>.`);

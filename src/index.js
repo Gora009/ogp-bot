@@ -14,6 +14,7 @@ import * as cases from './cases.js';
 import * as vac from './vacations.js';
 import * as res from './resign.js';
 import * as mnt from './mentoring.js';
+import { handOverOnLeave } from './workload.js';
 import { handleFeedback } from './feedback.js';
 import { faq, handleFaq } from './faq.js';
 import { handleSettings, settings } from './settings.js';
@@ -255,6 +256,8 @@ function boot(useMembers) {
       });
     }
     loop('mentoring', 60_000, () => mnt.checkMentoring(client));
+    // начался отпуск (через бота или роль «Отпуск» вручную) — жалобы сотрудника другим прокурорам
+    loop('handover', 60_000, () => handOverOnLeave(client));
     loop('forms', 30_000, async () => {
       const n = await pollForms(client);
       if (n) console.log(`Ответов Google Форм: ${n}`);

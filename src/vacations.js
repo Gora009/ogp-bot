@@ -10,6 +10,7 @@ import { can, isLeader, roleIdsWith } from './access.js';
 import { destinations, editAll, mirrorsOf, pingIn, sendAll } from './mirror.js';
 import { conf } from './config.js';
 import { rankById, rankOfMember } from './hierarchy.js';
+import { setHandoverHook, workBlock, workLines } from './workload.js';
 
 export const VAC_STATUS = { pending: '⏳ На рассмотрении', approved: '✅ Одобрен', rejected: '❌ Отклонён', cancelled: '🚫 Отменён' };
 const range = (v) => `${mskDate(v.start_ts)} — ${mskDate(v.end_ts)}`;
@@ -30,7 +31,8 @@ export const vacationsPanelPayload = () => ({
 
 const requestEmbed = (v) =>
   new EmbedBuilder().setColor(COLOR).setTitle('🏖️ Заявка на отпуск')
-    .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}\n**Причина:** ${safeText(v.reason || '—')}`)
+    // руководство видит работу сотрудника ещё до решения: жалобы, кураторство, дела
+    .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}\n**Причина:** ${safeText(v.reason || '—')}` + workBlock(v.user_id))
     .setFooter({ text: stamp(v.created_ts) });
 
 const decidedEmbed = (v) => {
@@ -46,7 +48,8 @@ const decidedEmbed = (v) => {
     .setDescription(
       `**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}\n\n` +
       `**${ok ? 'Одобрил' : 'Отклонил'}:** <@${v.decided_by}>` +
-      (ok ? '' : `\n**Причина:** ${safeText(v.reject_reason)}`))
+      (ok ? '' : `\n**Причина:** ${safeText(v.reject_reason)}`) +
+      (ok && v.handover ? `\n\n**Жалобы переданы при начале отпуска:**\n${v.handover}` : ''))
     .setFooter({ text: stamp(v.decided_ts) });
 };
 
@@ -233,12 +236,32 @@ export async function handleVac(client, i) {
   const why = decideDenied(i, v);
   if (why) return i.reply({ content: why, ...EPH });
 
-  if (action === 'ok') {
-    db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, channel_id=?, message_id=? WHERE id=?`)
-      .run(i.user.id, nowTs(), i.message.channelId, i.message.id, v.id);
+  // у сотрудника есть работа — сначала окно с ней: руководитель одобряет, зная, что будет передано
+  if (action === 'ok' && workLines(v.user_id).length) {
+    const when = v.start_ts <= nowTs() ? 'сразу после одобрения' : `в день начала отпуска — ${mskDate(v.start_ts)}`;
+    return i.reply({
+      embeds: [new EmbedBuilder().setColor(C.warn).setTitle('⚠️ У сотрудника есть работа')
+        .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}` + workBlock(v.user_id) +
+          `\n\nЖалобы будут переданы другим прокурорам ${when}.`)],
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`vac:okc:${v.id}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`vac:okx:${v.id}`).setLabel('Отмена').setStyle(ButtonStyle.Secondary))],
+      ...EPH,
+    });
+  }
+  if (action === 'okx') return i.update({ content: 'Заявка пока не рассмотрена.', embeds: [], components: [] });
+  // ok — кнопка на карточке (работы нет), okc — «Одобрить» в окне с работой сотрудника
+  if (action === 'ok' || action === 'okc') {
+    const onCard = action === 'ok';
+    if (onCard) {
+      db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, channel_id=?, message_id=? WHERE id=?`)
+        .run(i.user.id, nowTs(), i.message.channelId, i.message.id, v.id);
+    } else {
+      db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=? WHERE id=?`).run(i.user.id, nowTs(), v.id);
+    }
     const done = { embeds: [decidedEmbed(getVac(v.id))], components: cancelRow(v) };
-    await i.update(done);
-    await updateCards(client, getVac(v.id), done, i.message.id);
+    await i.update(onCard ? done : { content: `✅ Отпуск <@${v.user_id}> одобрен.`, embeds: [], components: [] });
+    await updateCards(client, getVac(v.id), done, onCard ? i.message.id : null);
     await sendDM(client, v.user_id, { content: `Ваш отпуск ${range(v)} одобрен ✅` });
     syncVacationRole(client).catch(() => {});
     return;
@@ -309,3 +332,9 @@ export async function syncVacationRole(client) {
     if (known.has(m.id) && !active.has(m.id)) await m.roles.remove(roleId, 'Отпуск закончился').catch(() => {});
   }
 }
+
+// жалобы переданы при начале отпуска — в карточке одобренного отпуска строка «Жалобы переданы…»
+setHandoverHook(async (client, id) => {
+  const v = getVac(id);
+  if (v?.status === 'approved') await updateCards(client, v, { embeds: [decidedEmbed(v)], components: cancelRow(v) });
+});
