@@ -319,7 +319,11 @@ export function pickAuto(c = null, exclude = []) {
     ORDER BY p.senior,
              (SELECT COUNT(*) FROM complaints c WHERE c.assignee_id=p.user_id AND c.status IN ('assigned','accepted')),
              RANDOM()`).all(n, n);
-  return rows.find((p) => !skip.has(p.user_id) && fitsRank(c, p.rank_id))?.user_id;
+  const fit = rows.filter((p) => !skip.has(p.user_id) && fitsRank(c, p.rank_id));
+  // высшая должность (ГП) автоматически получает жалобу, только если больше её рассматривать некому
+  // (жалоба на Первого ЗГП); вручную на ГП назначить можно любую
+  const top = ranks()[0]?.id;
+  return (fit.find((p) => p.rank_id !== top) ?? fit[0])?.user_id;
 }
 
 /** null — можно назначать; иначе причина отказа */
