@@ -1,8 +1,9 @@
-import { EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { db } from './db.js';
 import { fetchThreadState, fetchThreads } from './forum.js';
 import { assign, linkAssignDM, pickAuto, refreshMessage, syncThread } from './complaints.js';
 import { postAlert } from './alerts.js';
+import { messageUrl } from './mirror.js';
 import { C, msk, nowTs, sendDM, stamp } from './util.js';
 import { conf } from './config.js';
 
@@ -25,13 +26,29 @@ const left = (sec) => {
 /** В журнал сервера: кому и что ушло (видно в journalctl -u ogp-bot) */
 const logSent = (what, userId, ok) => console.log(`${what} → ${userId}: ${ok ? 'доставлено' : 'НЕ доставлено (закрыты ЛС или бот заблокирован)'}`);
 
+/** Тема на форуме уже закрыта (замок или метка «Рассмотрено» / «Отказано»), а в боте жалоба открыта */
+const forumClosed = (c) => !!c.forum_locked || /рассмотрен|отказан|закрыт/i.test(c.forum_label ?? '');
+/**
+ * Кнопки под ЛС о жалобе: «Закрыть» прямо из ЛС (карточку на сервере искать не нужно) и ссылка на карточку.
+ * Сотрудник закрыл тему на форуме и забыл про бота — закрывает здесь же.
+ */
+const dmRows = (client, c) => [new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId(`c:cl:${c.thread_id}`).setLabel('Закрыть').setEmoji('📝').setStyle(ButtonStyle.Danger),
+  ...[messageUrl(client, 'complaint', c.thread_id)].filter((u) => u && !u.includes('/undefined/'))
+    .map((u) => new ButtonBuilder().setURL(u).setLabel('Карточка').setStyle(ButtonStyle.Link)),
+  new ButtonBuilder().setURL(c.url).setLabel('Форум').setStyle(ButtonStyle.Link))];
+
 /** Повтор после просрочки — тоже напоминание, в том же виде, что и первые два */
 const nagEmbed = (c, now) =>
   new EmbedBuilder().setColor(C.warn).setTitle('⏰ Напоминание о жалобе')
-    .setDescription(`Жалоба **№${c.number ?? '?'}** ещё не закрыта.\n\n` +
-      `Срок закрытия истёк **${left(now - c.close_by)}** назад — ${msk(c.close_by)} MSK.\n` +
-      'Пожалуйста, завершите работу по жалобе как можно скорее.\n\n' +
-      `**Ссылка:** [Открыть на форуме](${c.url})`)
+    .setDescription(`Жалоба **№${c.number ?? '?'}** ещё не закрыта в боте.
+
+` +
+      `Срок закрытия истёк **${left(now - c.close_by)}** назад — ${msk(c.close_by)} MSK.
+` +
+      (forumClosed(c)
+        ? 'Тема на форуме уже закрыта — нажмите «Закрыть» ниже и укажите ссылку на ответ.'
+        : 'Пожалуйста, завершите работу по жалобе как можно скорее.'))
     .setFooter({ text: stamp() });
 
 /** ЛС о просрочке — как в оригинале */
@@ -44,14 +61,16 @@ const OVERDUE_TEXT = {
 const overdueEmbed = (c, kind) => {
   const [title, line, ask] = OVERDUE_TEXT[kind];
   return new EmbedBuilder().setColor(C.danger).setTitle(`⚠️ ${title}`)
-    .setDescription(`${line(c.number ?? '?')}\n\n${ask}\n\n**Ссылка:** [Открыть на форуме](${c.url})`)
+    .setDescription(`${line(c.number ?? '?')}
+
+${ask}`)
     .setFooter({ text: stamp() });
 };
 
 /** ЛС о просрочке — только исполнителю; старший состав и ответственные видят просрочку в канале «Просроченные дедлайны» */
 const overdueRecipients = (c) => [c.assignee_id].filter(Boolean);
 async function notifyOverdue(client, c, kind) {
-  const payload = { embeds: [overdueEmbed(c, kind)] };
+  const payload = { embeds: [overdueEmbed(c, kind)], components: dmRows(client, c) };
   for (const id of overdueRecipients(c)) logSent(`Просрочка по жалобе №${c.number}`, id, await sendDM(client, id, payload));
 }
 
@@ -115,7 +134,7 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
     // исполнителю и карточка в канал просрочек; напоминание этого же этапа уже не шлём
     if (f.status === 'assigned' && f.respond_by && now >= f.respond_by && !f.notified_respond) {
       db.prepare('UPDATE complaints SET notified_respond=1 WHERE thread_id=?').run(f.thread_id);
-      logSent(`Просрочен ответ по жалобе №${f.number}`, f.assignee_id, await sendDM(client, f.assignee_id, { embeds: [overdueEmbed(f, 'respond')] }));
+      logSent(`Просрочен ответ по жалобе №${f.number}`, f.assignee_id, await sendDM(client, f.assignee_id, { embeds: [overdueEmbed(f, 'respond')], components: dmRows(client, f) }));
       await postAlert(client, f, 'respond').catch((e) => console.error('alert:', e.message));
       res.overdueRespond = (res.overdueRespond ?? 0) + 1;
       continue;
@@ -139,7 +158,7 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
     const nag = conf.repeatHours();
     if (nag > 0 && now - (f.last_nag_ts ?? 0) >= nag * 3600) {
       db.prepare('UPDATE complaints SET last_nag_ts=? WHERE thread_id=?').run(now, f.thread_id);
-      logSent(`Повторное напоминание по жалобе №${f.number}`, f.assignee_id, await sendDM(client, f.assignee_id, { embeds: [nagEmbed(f, now)] }));
+      logSent(`Повторное напоминание по жалобе №${f.number}`, f.assignee_id, await sendDM(client, f.assignee_id, { embeds: [nagEmbed(f, now)], components: dmRows(client, f) }));
       res.nags++;
     }
   }

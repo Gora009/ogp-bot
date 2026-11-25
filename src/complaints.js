@@ -166,8 +166,9 @@ export function infoEmbed(c) {
  * Кого можно назначить на жалобу c: по иерархии (жалобу на ЗГП — Первый ЗГП и ГП и т.д.), никогда — обвиняемого
  * и тех, кому распределение выключено (/distribution off)
  */
+// отпускники в список не попадают: на время отпуска их жалобы передаются другим (src/workload.js)
 const candidatesOf = (c) => listProsecutors({ exclude: [...accusedIds(c?.violator), ...offFor(c)] })
-  .filter((p) => p.takes && fitsRank(c, p.rank_id));
+  .filter((p) => p.takes && !p.vacation && fitsRank(c, p.rank_id));
 /**
  * Кому из «распределение выключено» эту жалобу всё же можно дать: если её больше некому рассматривать
  * (жалоба на Первого ЗГП — только ГП, а ГП выключил себе распределение), выключение не действует.
@@ -325,6 +326,9 @@ export function pickAuto(c = null, exclude = []) {
 function ineligible(c, userId) {
   if (accusedIds(c.violator).includes(userId)) return 'Нельзя назначить жалобу на самого обвиняемого.';
   if (offFor(c).has(userId)) return '⛔ Этому сотруднику распределение жалоб выключено.';
+  if (listProsecutors().find((p) => p.user_id === userId)?.vacation) {
+    return '⛔ Сотрудник в отпуске: на время отпуска его жалобы передаются другим прокурорам.';
+  }
   if (!db.prepare('SELECT takes FROM prosecutors WHERE user_id=?').get(userId)?.takes) {
     return '⛔ Этот сотрудник не получает жалобы: у его роли нет права «Прокурор» (/settings → Доступ).';
   }
@@ -535,11 +539,17 @@ async function handleComplaint(client, i) {
   if (action === 'cm') {
     if (!canAct(i, c) && !canControl(i)) return deny(i);
     if (c.status === 'closed') return alreadyClosed(i, c);
-    const link = i.fields.getTextInputValue('link').trim();
-    // любая ссылка на форум: тема, сообщение (/threads/…/post-…, /posts/…), goto
-    if (!/^https?:\/\/(www\.)?forum\.gta5rp\.com\/\S+/i.test(link)) {
-      console.warn(`Жалоба №${c.number} не закрыта: ссылка не на форум (${link.slice(0, 80)})`);
-      return i.reply({ content: 'Ссылка должна вести на форум: https://forum.gta5rp.com/threads/...', ...EPH });
+    const raw = i.fields.getTextInputValue('link').trim();
+    // любая ссылка на форум: тема, сообщение (/threads/…/post-…, /posts/…), goto — в том числе внутри другого текста
+    const link = /https?:\/\/(?:www\.)?forum\.gta5rp\.com\/[^\s<>"')\]]+/i.exec(raw)?.[0];
+    if (!link) {
+      console.warn(`Жалоба №${c.number} не закрыта: ссылка не на форум (${raw.slice(0, 80)})`);
+      // «Post in thread '…'», «Тема '…'» — вставилась подпись ссылки вместо самой ссылки
+      const caption = /^(post in thread|тема|сообщение в теме)\s*['«"]/i.test(raw);
+      return i.reply({
+        content: caption
+          ? '⚠️ Вставилась подпись ссылки, а не сама ссылка. На форуме нажмите на номер ответа (#2, #3…) справа вверху сообщения и скопируйте адрес из адресной строки браузера.'
+          : 'Ссылка должна вести на форум: https://forum.gta5rp.com/threads/...', ...EPH });
     }
     // новый вид формы — выбор из списка; старая форма (открыта до обновления) — текст
     let result = null;
@@ -557,6 +567,10 @@ async function handleComplaint(client, i) {
       // закрыли из канала просрочек: без отдельного ответа — сама карточка просрочки станет карточкой закрытой жалобы
       await i.deferUpdate();
       await refreshMessage(client, f);
+    } else if (!i.inGuild()) {
+      // закрыли кнопкой из ЛС-напоминания: в ЛС — итог, карточка на сервере — закрытая
+      await (i.isFromMessage() ? i.update({ embeds: [complaintEmbed(f)], components: [] }) : i.reply({ embeds: [complaintEmbed(f)], ...EPH }));
+      await refreshMessage(client, f).catch(() => {});
     } else {
       await (i.isFromMessage() ? i.update(messagePayload(f)) : i.reply({ ...messagePayload(f), ...EPH }));
     }
