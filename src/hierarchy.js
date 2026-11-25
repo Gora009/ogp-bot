@@ -67,6 +67,33 @@ export function rankOfText(text) {
   }
   return best?.rank ?? null;
 }
+/**
+ * Все должности, названные в тексте «Сведения о нарушителе» (нарушителей бывает несколько: «советник ГП …, помощник
+ * прокурора …»). В одном месте текста — одна должность: «советник ГП» — СГП, а не ещё и ГП.
+ */
+export function ranksInText(text) {
+  if (!text) return [];
+  const t = words(text);
+  const hits = [];
+  for (const r of ranks()) {
+    for (const kw of r.keywords) {
+      const k = words(kw);
+      if (!k.length) continue;
+      for (let at = 0; at + k.length <= t.length; at++) {
+        if (k.every((w, j) => wordFits(t[at + j], w))) hits.push({ rank: r, at, end: at + k.length, len: k.join(' ').length });
+      }
+    }
+  }
+  hits.sort((a, b) => a.at - b.at || b.len - a.len);
+  const out = [];
+  let upto = 0;
+  for (const h of hits) {
+    if (h.at < upto) continue;
+    out.push(h.rank);
+    upto = h.end;
+  }
+  return out;
+}
 /** Роли-отделы — не должность: «Офис Генерального прокурора», «Сотрудник ОГП», «Руководство ОГП» */
 const DEPARTMENT = /офис|огп|отдел|департамент|сотрудник|руководств|состав|owner|владел/i;
 /** Должность участника — самая высокая из его ролей */

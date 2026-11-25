@@ -7,7 +7,7 @@ import { applicantFromTitle, fetchComplaintDetails, fetchFirstPost, fetchPage, f
 import { analyzeText, docWarnings, mayUseAI, resultEmbed } from './analyze.js';
 import { can, isLeader, isSenior } from './access.js';
 import { accusedIds } from './restricted.js';
-import { rankById, rankOfMember, rankOfText, ranks, reviewersOf } from './hierarchy.js';
+import { rankById, rankOfMember, ranks, ranksInText, reviewersOf } from './hierarchy.js';
 import { conf } from './config.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
 import { deleteAll, destinations, editAll, messageUrl, mirrorByMessage, mirrorsOf, sendAll } from './mirror.js';
@@ -89,9 +89,12 @@ function targetLine(c) {
  */
 export function targetRankOf(violator) {
   if (!violator) return null;
-  const named = accusedIds(violator).map((id) => rankById(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(id)?.rank_id))
-    .filter(Boolean).sort((x, y) => x.sort - y.sort);
-  return named[0]?.id ?? rankOfText(violator)?.id ?? null;
+  const named = accusedIds(violator).map((id) => rankById(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(id)?.rank_id));
+  // «Офис Генерального прокурора Markus Wise», «сотрудник ОГП» — это ведомство, а не должность «ГП»
+  const text = violator.replace(/офис\S*\s+генеральн\S*\s+прокурор\S*(\s+штата(\s+[А-ЯЁA-Z][\w-]*){1,2})?/gi, ' ');
+  // нарушителей несколько — рассматривает тот, кто может рассматривать самого старшего из них
+  const all = [...named, ...ranksInText(text)].filter(Boolean).sort((x, y) => x.sort - y.sort);
+  return all[0]?.id ?? null;
 }
 
 /** Закрытая жалоба — как в оригинале: «🟢 Жалоба №… — Удовлетворена», тема, заявитель, ссылки, время закрытия */
@@ -922,7 +925,18 @@ export async function recheckOpenComplaints(client) {
     const renamed = !!name && name !== c.applicant;
     if (renamed) db.prepare('UPDATE complaints SET applicant=? WHERE thread_id=?').run(name, c.thread_id);
     const form = await recheckForm(c).catch(() => false);
-    if (renamed || form) { n++; await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {}); }
+    // нарушитель и «на кого» жалоба — заново с форума (распознавание улучшается)
+    const violator = (await fetchComplaintDetails(c.url).catch(() => null))?.violator;
+    const target = violator ? targetRankOf(violator) : c.target_rank;
+    const moved = !!violator && (violator !== c.violator || target !== c.target_rank);
+    if (moved) {
+      db.prepare('UPDATE complaints SET violator=?, target_rank=?, restricted=? WHERE thread_id=?').run(violator, target, target ? 1 : 0, c.thread_id);
+      const f = getComplaint(c.thread_id);
+      if (f.assignee_id && ineligible(f, f.assignee_id)) {
+        console.log(`Жалоба №${c.number}: исполнитель ${displayNameOf(f.assignee_id) ?? f.assignee_id} не подходит — ${ineligible(f, f.assignee_id)}`);
+      }
+    }
+    if (renamed || form || moved) { n++; await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {}); }
   }
   if (n) console.log(`Открытые жалобы перепроверены: обновлено карточек ${n}`);
   return n;
