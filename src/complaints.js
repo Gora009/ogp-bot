@@ -381,8 +381,13 @@ const isComplaintCard = (messageId, c) => !!messageId && (messageId === c.messag
   || mirrorsOf('complaint', c.thread_id).some((m) => m.message_id === messageId));
 /** Новая карточка жалобы во все каналы «Жалобы»; дальше бот правит уже её */
 async function repostCard(client, f) {
+  // «Дубликат номера» стоит под карточкой — переезжает вместе с ней, на старом месте не остаётся
+  if (f.duplicate) await deleteAll(client, 'dup', f.thread_id);
   const sent = await sendAll(client, complaintChannels(), messagePayload(f), { kind: 'complaint', ref: f.thread_id });
   if (sent[0]) db.prepare('UPDATE complaints SET message_id=? WHERE thread_id=?').run(sent[0].id, f.thread_id);
+  if (f.duplicate && sent.length) {
+    await sendAll(client, sent.map((m) => m.channelId), { embeds: [duplicateEmbed(f)] }, { kind: 'dup', ref: f.thread_id });
+  }
   await linkAssignDM(client, f.thread_id);
 }
 /** Переназначить: новому исполнителю ЛС, прежнему — «переназначена», старая карточка удаляется, новая — в канал */
