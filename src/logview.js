@@ -188,8 +188,9 @@ function parseSys(level, text) {
   const ids = [...text.matchAll(/\b(\d{17,20})\b/g)].map((x) => x[1]);
   const human = text.replace(/\b(\d{17,20})\b/g, (id) => nameOf(id) ?? id).replace(/ ⏎ /g, ' ');
   const cat = level === 'ERROR' || level === 'WARN' ? 'err' : SYS.find(([re]) => re.test(text))?.[1] ?? 'sys';
-  const icon = level === 'ERROR' ? '❗' : level === 'WARN' ? '⚠️' : cat === 'dm' ? '📨' : '🤖';
-  return { cat, ids, text: `${icon} ${human}`, bot: true };
+  // без значков: ошибка и предупреждение — словом
+  const tag = level === 'ERROR' ? 'Ошибка: ' : level === 'WARN' ? 'Предупреждение: ' : '';
+  return { cat, ids, text: `${tag}${human}`, bot: true };
 }
 
 function parse(line) {
@@ -240,7 +241,9 @@ function unpack(parts) {
   };
 }
 const ru = (day) => day.split('-').reverse().join('.');
-const line = (e) => (e.bot ? `\`${e.time}\` ${e.text}` : `\`${e.time}\` **${e.name}** — ${e.text}`).slice(0, 300);
+// в окне — без значков в начале действия («✅ принял жалобу» → «принял жалобу»)
+const plain = (t) => t.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+const line = (e) => (e.bot ? `\`${e.time}\` ${e.text}` : `\`${e.time}\` **${e.name}** — ${plain(e.text)}`).slice(0, 300);
 
 function view(st, note = '') {
   const list = select(st);
@@ -316,10 +319,11 @@ export async function handleLogs(client, i) {
   if (action === 'qm') { st.q = i.fields.getTextInputValue('q').trim().replace(/^№/, '') || null; st.page = 0; }
   if (action === 'f') {
     const list = select(st);
-    const body = list.slice().reverse().map((e) => (e.bot ? `${e.time} ${e.text}` : `${e.time} ${e.name} — ${e.text}`)).join('\n');
+    // файлом — строки журнала в том виде, как они записаны на сервере (как раньше), только отобранные фильтрами
+    const body = list.slice().reverse().map((e) => e.raw).join('\n');
     return i.reply({
       content: `Журнал за ${ru(st.day)} · ${TYPES[st.type][0]}${st.user ? ` · ${who(st.user)}` : ''}${st.q ? ` · «${st.q}»` : ''} — записей: ${list.length}`,
-      files: [new AttachmentBuilder(Buffer.from(body || 'Пусто', 'utf8'), { name: `журнал-${st.day}.txt` })], ...EPH,
+      files: [new AttachmentBuilder(Buffer.from(body || 'Пусто', 'utf8'), { name: `bot-${st.day}.log` })], ...EPH,
     });
   }
   return i.update(view(st));
