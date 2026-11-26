@@ -116,6 +116,13 @@ const list = [
   { name: 'curators', description: 'Действующие кураторства' },
   { name: 'faq', description: 'FAQ и справка по боту' },
   { name: 'settings', description: 'Все настройки бота в одном окне' },
+  {
+    name: 'logs', description: 'Журнал бота: кто что сделал — по дням, сотрудникам и видам событий',
+    options: [
+      { name: 'date', description: 'День: 26.11, 26.11.2026, вчера (по умолчанию — сегодня)', type: O.String },
+      { name: 'user', description: 'Только действия этого сотрудника', type: O.User },
+    ],
+  },
 ];
 
 /**

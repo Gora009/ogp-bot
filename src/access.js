@@ -38,6 +38,7 @@ export const COMMAND_PERMS = {
   check_responsible: 'monitor',
   curators: 'mentoring',
   distribution: 'assign', settings: 'setup', profile: 'senior',
+  logs: 'full',
 };
 
 /**
@@ -137,6 +138,7 @@ const ACTION = {
   clear_all_dm: 'удалять ЛС бота', cancel_vacation: 'отменять отпуска', force_parse: 'запускать парсинг форума',
   debug_forum: 'отлаживать парсер', check_deadlines: 'проверять дедлайны',
   check_responsible: 'проверять ответственных', curators: 'просматривать кураторства',
+  logs: 'смотреть журнал бота',
 };
 export const denyText = (command, perm) => `⛔ ${WHO[perm] ?? 'Нет прав:'} ${ACTION[command] ?? 'использовать эту команду'}.`;
 

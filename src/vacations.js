@@ -49,7 +49,8 @@ const decidedEmbed = (v) => {
       `**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}\n\n` +
       `**${ok ? 'Одобрил' : 'Отклонил'}:** <@${v.decided_by}>` +
       (ok ? '' : `\n**Причина:** ${safeText(v.reject_reason)}`) +
-      (ok && v.handover ? `\n\n**Жалобы переданы при начале отпуска:**\n${v.handover}` : ''))
+      (ok && v.handover ? `\n\n**Жалобы переданы при начале отпуска:**\n${v.handover}` : '') +
+      (ok && v.keep_work ? '\n\n⏸️ Жалобы на время отпуска остаются за сотрудником.' : ''))
     .setFooter({ text: stamp(v.decided_ts) });
 };
 
@@ -177,6 +178,23 @@ export async function restoreVacation(client, id) {
   return f;
 }
 
+/** Окно перед одобрением: работа сотрудника и переключатель «Переназначать жалобы» */
+function workConfirm(v, move) {
+  const when = v.start_ts <= nowTs() ? 'сразу после одобрения' : `в день начала отпуска — ${mskDate(v.start_ts)}`;
+  return {
+    content: '',
+    embeds: [new EmbedBuilder().setColor(C.warn).setTitle('⚠️ У сотрудника есть работа')
+      .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}` + workBlock(v.user_id) + '\n\n' + (move
+        ? `🔁 Жалобы будут переданы другим прокурорам ${when}.`
+        : '⏸️ Жалобы останутся за сотрудником на время отпуска. Новые жалобы ему приходить не будут.'))],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`vac:okc:${v.id}:${move ? 1 : 0}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`vac:tg:${v.id}:${move ? 0 : 1}`).setLabel(`Переназначать жалобы: ${move ? 'да' : 'нет'}`)
+        .setEmoji(move ? '🔁' : '⏸️').setStyle(move ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`vac:okx:${v.id}`).setLabel('Отмена').setStyle(ButtonStyle.Secondary))],
+  };
+}
+
 /* ---------- кто кого может: по иерархии (/settings → Иерархия, выше — старше) ---------- */
 /** Место должности: 1 — ГП, 2 — Первый ЗГП…; без должности — самое низкое */
 const placeOf = (rankId) => rankById(rankId)?.sort ?? Infinity;
@@ -209,7 +227,7 @@ function cancelDenied(i, v) {
 
 /* ---------- роутер кнопок и форм ---------- */
 export async function handleVac(client, i) {
-  const [, action, id] = i.customId.split(':');
+  const [, action, id, arg] = i.customId.split(':');
   if (action === 'new') return i.showModal(vacationModal());
   if (action === 'subm') return submitVacation(client, i);
   if (action === 'mine') return myVacations(i);
@@ -236,18 +254,11 @@ export async function handleVac(client, i) {
   const why = decideDenied(i, v);
   if (why) return i.reply({ content: why, ...EPH });
 
-  // у сотрудника есть работа — сначала окно с ней: руководитель одобряет, зная, что будет передано
-  if (action === 'ok' && workLines(v.user_id).length) {
-    const when = v.start_ts <= nowTs() ? 'сразу после одобрения' : `в день начала отпуска — ${mskDate(v.start_ts)}`;
-    return i.reply({
-      embeds: [new EmbedBuilder().setColor(C.warn).setTitle('⚠️ У сотрудника есть работа')
-        .setDescription(`**Сотрудник:** <@${v.user_id}>\n**Период:** ${range(v)}` + workBlock(v.user_id) +
-          `\n\nЖалобы будут переданы другим прокурорам ${when}.`)],
-      components: [new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`vac:okc:${v.id}`).setLabel('Одобрить').setEmoji('✅').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`vac:okx:${v.id}`).setLabel('Отмена').setStyle(ButtonStyle.Secondary))],
-      ...EPH,
-    });
+  // у сотрудника есть работа — сначала окно с ней и переключатель «Переназначать жалобы» (по умолчанию — да)
+  if ((action === 'ok' && workLines(v.user_id).length) || action === 'tg') {
+    const move = action === 'ok' || arg === '1';
+    const view = workConfirm(v, move);
+    return action === 'tg' ? i.update(view) : i.reply({ ...view, ...EPH });
   }
   if (action === 'okx') return i.update({ content: 'Заявка пока не рассмотрена.', embeds: [], components: [] });
   // ok — кнопка на карточке (работы нет), okc — «Одобрить» в окне с работой сотрудника
@@ -257,7 +268,9 @@ export async function handleVac(client, i) {
       db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, channel_id=?, message_id=? WHERE id=?`)
         .run(i.user.id, nowTs(), i.message.channelId, i.message.id, v.id);
     } else {
-      db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=? WHERE id=?`).run(i.user.id, nowTs(), v.id);
+      // «Переназначать: нет» — жалобы остаются за сотрудником на время отпуска (новые ему всё равно не придут)
+      db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, keep_work=? WHERE id=?`)
+        .run(i.user.id, nowTs(), arg === '0' ? 1 : 0, v.id);
     }
     const done = { embeds: [decidedEmbed(getVac(v.id))], components: cancelRow(v) };
     await i.update(onCard ? done : { content: `✅ Отпуск <@${v.user_id}> одобрен.`, embeds: [], components: [] });

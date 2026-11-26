@@ -72,7 +72,10 @@ const movedText = ({ moved, left }) => [
 const onLeaveNow = () => {
   const n = nowTs();
   return db.prepare(`SELECT user_id FROM prosecutors WHERE on_leave=1
-    UNION SELECT user_id FROM vacations WHERE status='approved' AND start_ts<=? AND end_ts>=?`).all(n, n).map((r) => r.user_id);
+    UNION SELECT user_id FROM vacations WHERE status='approved' AND start_ts<=? AND end_ts>=?`).all(n, n).map((r) => r.user_id)
+    // при одобрении выбрано «Переназначать жалобы: нет» — его жалобы не трогаем
+    .filter((uid) => !db.prepare(`SELECT 1 FROM vacations WHERE user_id=? AND status='approved' AND keep_work=1
+      AND start_ts<=? AND end_ts>=?`).get(uid, n, n));
 };
 
 /**
@@ -130,4 +133,5 @@ export async function handOverOnResign(client, userId, byId) {
 }
 
 try { db.exec('ALTER TABLE vacations ADD COLUMN handover TEXT'); } catch { /* уже есть */ }
+try { db.exec('ALTER TABLE vacations ADD COLUMN keep_work INTEGER NOT NULL DEFAULT 0'); } catch { /* уже есть */ }
 try { db.exec('ALTER TABLE resignations ADD COLUMN handover TEXT'); } catch { /* уже есть */ }

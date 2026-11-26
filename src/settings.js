@@ -1,5 +1,5 @@
 import {
-  ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, GatewayIntentBits, MessageFlags, ModalBuilder, RoleSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, GatewayIntentBits, MessageFlags, ModalBuilder, RoleSelectMenuBuilder,
   SeparatorBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
@@ -17,9 +17,7 @@ import { poll } from './complaints.js';
 import { syncPeople } from './people.js';
 import { mentorResponsible, mentorRoleId, setMentorResponsible, setMentorRoleId } from './mentoring.js';
 import { reglamentUrl, setReglamentUrl } from './grounds.js';
-import { logFile } from './log.js';
-import fs from 'node:fs';
-import path from 'node:path';
+import { openLogs } from './logview.js';
 
 /**
  * /settings — все настройки бота в одном окне, кроме панелей (их размещают /setup, /panels_list, /panel_delete).
@@ -252,7 +250,7 @@ function systemView(client, msg = '') {
     ]), [
       ...nav('system'),
       row(btn('set:scope', global ? 'Сделать команды серверными' : 'Сделать команды глобальными'),
-        btn('set:m:pg', 'Сервер Прокуратуры'), btn('set:m:guild', 'Разрешить сервер'), btn('set:logs', 'Журнал за сегодня')),
+        btn('set:m:pg', 'Сервер Прокуратуры'), btn('set:m:guild', 'Разрешить сервер'), btn('set:logs', 'Журнал')),
       ...(storedGuilds().length > 1 ? [row(new StringSelectMenuBuilder().setCustomId('set:gdel').setPlaceholder('Запретить сервер (бот выйдет)')
         .addOptions(storedGuilds().slice(0, 25).map((id) => ({ label: (client.guilds.cache.get(id)?.name ?? id).slice(0, 100), value: id, description: id }))))] : []),
       ...(forms.length ? [row(new StringSelectMenuBuilder().setCustomId('set:fdel').setPlaceholder('Отключить Google Форму')
@@ -496,18 +494,8 @@ export async function handleSettings(client, i) {
     return autosetup(client, i);
   }
   // журнал бота за сегодня — файлом, только «Полный доступ» (в нём действия всех сотрудников)
-  if (action === 'logs') {
-    const file = logFile();
-    if (!fs.existsSync(file)) return i.reply({ content: 'За сегодня в журнале пока пусто.', ...EPH });
-    // Discord принимает файлы до 8 МБ — если журнал больше, присылаем его конец
-    const MAX = 8 * 1024 * 1024;
-    const size = fs.statSync(file).size;
-    const data = size > MAX ? fs.readFileSync(file).subarray(size - MAX) : fs.readFileSync(file);
-    return i.reply({
-      content: `Журнал за сегодня${size > MAX ? ' (последние 8 МБ)' : ''}.`,
-      files: [new AttachmentBuilder(data, { name: path.basename(file) })], ...EPH,
-    });
-  }
+  // журнал бота — окно с выбором дня, сотрудника и вида событий (src/logview.js), только «Полный доступ»
+  if (action === 'logs') return openLogs(client, i);
   if (action === 'scope') {
     await i.deferUpdate();
     setSetting('commands_scope', getSetting('commands_scope') === 'global' ? 'guild' : 'global');
