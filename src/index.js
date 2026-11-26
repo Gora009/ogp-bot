@@ -25,6 +25,7 @@ import { EPH, prettyPayload, rememberName } from './util.js';
 import { installLogo } from './logo.js';
 import { acquireLock } from './lock.js';
 import { installLog, logAction } from './log.js';
+import { handleLogs, openLogs, parseDay } from './logview.js';
 import { analyze } from './analyze.js';
 import { distribution, profile } from './staff.js';
 
@@ -60,12 +61,13 @@ const commandHandlers = {
   vacation: vac.vacation, vacations: vac.vacations, cancel_vacation: vac.cancelVacation,
   register_case: cases.registerCase, case: cases.caseInfo, case_history: cases.caseHistory, cases: cases.casesStats,
   my_cases: cases.myCases, request_case: cases.requestCase, curators: mnt.curators, settings, analyze,
+  logs: (client, i) => openLogs(client, i, { day: parseDay(i.options.getString('date')), user: i.options.getUser('user')?.id ?? null }),
 };
 
 /** Кнопки, списки и формы → обработчики по префиксу customId */
 const componentHandlers = {
   c: handleComponent, case: cases.handleCase, faq: handleFaq, mnt: mnt.handleMentoring,
-  res: res.handleResign, vac: vac.handleVac, fb: handleFeedback, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm,
+  res: res.handleResign, vac: vac.handleVac, fb: handleFeedback, lg: handleLogs, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm,
 };
 
 /**
