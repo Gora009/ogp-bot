@@ -122,13 +122,29 @@ async function reportDmBlocked(client, userId, user, payload) {
   if (Date.now() - (lastBlocked.get(userId) ?? 0) < 3 * 3600_000) return;
   lastBlocked.set(userId, Date.now());
   const e0 = payload?.embeds?.[0];
-  const what = (e0?.toJSON?.().title ?? e0?.title ?? String(payload?.content ?? '').split('\n')[0]) || 'сообщение бота';
+  const json = e0?.toJSON?.() ?? e0 ?? {};
+  const { destinations, sendAll, messageUrl } = await import('./mirror.js');
+  // что не дошло — заголовок без значка («Напоминание о жалобе»); о чём — жалоба или кураторство со ссылкой на карточку
+  const title = String(json.title ?? '').replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+  const text = `${json.title ?? ''} ${json.description ?? ''} ${payload?.content ?? ''}`;
+  const about = [];
+  const cn = /жалоб\S*\s*\**\s*№\s*(\d+)/i.exec(text)?.[1];
+  if (cn) {
+    const tid = db.prepare('SELECT thread_id FROM complaints WHERE number=? ORDER BY created_ts DESC LIMIT 1').get(cn)?.thread_id;
+    const url = tid && messageUrl(client, 'complaint', tid);
+    about.push(`**Жалоба:** ${url && !url.includes('/undefined/') ? `[№${cn}](${url})` : `№${cn}`}`);
+  }
+  const mn = /кураторств\S*\s*\**\s*№\s*(\d+)/i.exec(text)?.[1] ?? /^№(\d+) • /.exec(json.footer?.text ?? '')?.[1];
+  if (!cn && mn && /куратор/i.test(text)) {
+    const url = messageUrl(client, 'mnt', mn);
+    about.push(`**Кураторство:** ${url && !url.includes('/undefined/') ? `[№${mn}](${url})` : `№${mn}`}`);
+  }
+  const what = title || String(payload?.content ?? '').split('\n')[0] || 'сообщение бота';
   const card = new EmbedBuilder().setColor(C.warn).setTitle('🔕 Не удалось написать в ЛС')
     .setDescription(`**Пользователь:** <@${userId}>${user ? ` (${escapeMarkdown(user.username)})` : ''}\n` +
-      `**Не доставлено:** ${escapeMarkdown(what).slice(0, 200)}\n\n` +
-      'У пользователя закрыты личные сообщения от участников сервера или он заблокировал бота.')
+      `**Не доставлено:** ${escapeMarkdown(what).slice(0, 200)}\n` + (about.length ? `${about.join('\n')}\n` : '') +
+      '\nУ пользователя закрыты личные сообщения от участников сервера или он заблокировал бота.')
     .setFooter({ text: stamp() });
-  const { destinations, sendAll } = await import('./mirror.js');
   await sendAll(client, destinations('dm_blocked'), { embeds: [card], __noLogo: true });
 }
 

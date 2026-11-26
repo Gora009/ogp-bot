@@ -89,7 +89,7 @@ export async function handleResign(client, i) {
     // уволенный больше не попадает в списки назначения; открытые отпуска закрываем
     db.prepare('DELETE FROM prosecutors WHERE user_id=?').run(r.user_id);
     db.prepare(`UPDATE vacations SET status='cancelled' WHERE user_id=? AND status IN ('approved','pending')`).run(r.user_id);
-    const done = { embeds: [decidedEmbed(getRes(r.id))], components: [] };
+    const done = { content: '', embeds: [decidedEmbed(getRes(r.id))], components: [] };
     if (onCard) await i.editReply(done);
     await editAll(client, 'res', r.id, done, onCard ? i.message.id : null);
     await sendDM(client, r.user_id, { content: 'Ваше заявление на увольнение одобрено ✅' });
@@ -102,7 +102,7 @@ export async function handleResign(client, i) {
     const reason = i.fields.getTextInputValue('reason').trim();
     db.prepare(`UPDATE resignations SET status='rejected', decided_by=?, decided_ts=?, reject_reason=? WHERE id=?`)
       .run(i.user.id, nowTs(), reason, r.id);
-    const payload = { embeds: [decidedEmbed(getRes(r.id))], components: [] };
+    const payload = { content: '', embeds: [decidedEmbed(getRes(r.id))], components: [] };
     await (i.isFromMessage() ? i.update(payload) : i.reply({ ...payload, ...EPH }));
     await editAll(client, 'res', r.id, payload, i.message?.id);
     await sendDM(client, r.user_id, { content: `Ваше заявление на увольнение отклонено ❌\nПричина: ${reason}` });

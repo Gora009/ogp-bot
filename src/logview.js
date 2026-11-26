@@ -252,7 +252,7 @@ function view(st, note = '') {
   const slice = list.slice(st.page * PAGE, (st.page + 1) * PAGE);
   const filters = [TYPES[st.type][0], st.user && `сотрудник: ${who(st.user)}`, st.q && `поиск: «${st.q}»`].filter(Boolean).join(' · ');
   const c = new ContainerBuilder().setAccentColor(COLOR)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## 📜 Журнал за ${ru(st.day)}\n-# ${filters} · записей: ${list.length}`))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Журнал за ${ru(st.day)}\n-# ${filters} · записей: ${list.length}`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(
       (slice.length ? slice.map(line).join('\n') : '_Ничего не найдено. Поменяйте день, вид событий или сотрудника._').slice(0, 3800)));

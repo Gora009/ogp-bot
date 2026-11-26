@@ -160,7 +160,7 @@ async function updateCards(client, v, payload, exceptMessageId = null) {
 async function cancelVac(client, v, byId) {
   db.prepare(`UPDATE vacations SET status='cancelled', cancelled_by=?, cancelled_ts=? WHERE id=?`).run(byId, nowTs(), v.id);
   const f = getVac(v.id);
-  await updateCards(client, f, { embeds: [decidedEmbed(f)], components: [] });
+  await updateCards(client, f, { content: '', embeds: [decidedEmbed(f)], components: [] });
   if (byId !== v.user_id) await sendDM(client, v.user_id, { content: `Ваш отпуск ${range(v)} отменён руководством.` });
   syncVacationRole(client).catch(() => {});
   return f;
@@ -172,7 +172,7 @@ export async function restoreVacation(client, id) {
   if (!v || v.status !== 'cancelled' || !v.decided_by) return null;
   db.prepare(`UPDATE vacations SET status='approved', cancelled_by=NULL, cancelled_ts=NULL WHERE id=?`).run(id);
   const f = getVac(id);
-  await updateCards(client, f, { embeds: [decidedEmbed(f)], components: cancelRow(f) });
+  await updateCards(client, f, { content: '', embeds: [decidedEmbed(f)], components: cancelRow(f) });
   await syncVacationRole(client).catch(() => {});
   console.log(`Отпуск №${id} восстановлен (был отменён ${v.cancelled_by})`);
   return f;
@@ -243,7 +243,7 @@ export async function handleVac(client, i) {
     await i.deferUpdate();
     const f = await cancelVac(client, v, i.user.id);
     if (action === 'mcx') return i.editReply(myView(i.user.id, `Отпуск ${range(f)} отменён.`));
-    return i.editReply({ embeds: [decidedEmbed(f)], components: [] });
+    return i.editReply({ content: '', embeds: [decidedEmbed(f)], components: [] });
   }
 
   if (!isLeader(i)) return i.reply({ content: '⛔ Решение принимает руководство.', ...EPH });
@@ -272,7 +272,7 @@ export async function handleVac(client, i) {
       db.prepare(`UPDATE vacations SET status='approved', decided_by=?, decided_ts=?, keep_work=? WHERE id=?`)
         .run(i.user.id, nowTs(), arg === '0' ? 1 : 0, v.id);
     }
-    const done = { embeds: [decidedEmbed(getVac(v.id))], components: cancelRow(v) };
+    const done = { content: '', embeds: [decidedEmbed(getVac(v.id))], components: cancelRow(v) };
     await i.update(onCard ? done : { content: `✅ Отпуск <@${v.user_id}> одобрен.`, embeds: [], components: [] });
     await updateCards(client, getVac(v.id), done, onCard ? i.message.id : null);
     await sendDM(client, v.user_id, { content: `Ваш отпуск ${range(v)} одобрен ✅` });
@@ -287,7 +287,7 @@ export async function handleVac(client, i) {
     const reason = i.fields.getTextInputValue('reason').trim();
     db.prepare(`UPDATE vacations SET status='rejected', decided_by=?, decided_ts=?, reject_reason=? WHERE id=?`)
       .run(i.user.id, nowTs(), reason, v.id);
-    const payload = { embeds: [decidedEmbed(getVac(v.id))], components: [] };
+    const payload = { content: '', embeds: [decidedEmbed(getVac(v.id))], components: [] };
     await (i.isFromMessage() ? i.update(payload) : i.reply({ ...payload, ...EPH }));
     await updateCards(client, getVac(v.id), payload, i.message?.id);
     await sendDM(client, v.user_id, { content: `Ваша заявка на отпуск ${range(v)} отклонена ❌\nПричина: ${reason}` });
@@ -349,5 +349,5 @@ export async function syncVacationRole(client) {
 // жалобы переданы при начале отпуска — в карточке одобренного отпуска строка «Жалобы переданы…»
 setHandoverHook(async (client, id) => {
   const v = getVac(id);
-  if (v?.status === 'approved') await updateCards(client, v, { embeds: [decidedEmbed(v)], components: cancelRow(v) });
+  if (v?.status === 'approved') await updateCards(client, v, { content: '', embeds: [decidedEmbed(v)], components: cancelRow(v) });
 });
