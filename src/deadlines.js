@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { db } from './db.js';
 import { fetchThreadState, fetchThreads } from './forum.js';
-import { assign, linkAssignDM, pickAuto, refreshMessage, syncThread } from './complaints.js';
+import { assign, closeFromForum, linkAssignDM, pickAuto, refreshMessage, syncThread } from './complaints.js';
 import { postAlert } from './alerts.js';
 import { messageUrl } from './mirror.js';
 import { C, msk, nowTs, sendDM, stamp } from './util.js';
@@ -12,6 +12,12 @@ const FORUM_SYNC_MS = 3 * 60_000; // состояние тем на форуме
 let lastForumSync = 0;
 // тема удалена с форума (404) — больше её не открываем, иначе каждые 3 минуты одна и та же ошибка в журнале
 try { db.exec('ALTER TABLE complaints ADD COLUMN forum_gone INTEGER NOT NULL DEFAULT 0'); } catch { /* уже есть */ }
+// время ответов и покраски темы на форуме — только для системы (автозакрытие), на карточках не показывается
+for (const col of ['first_reply_ts INTEGER', 'last_reply_ts INTEGER', 'last_post_url TEXT', 'painted_ts INTEGER', 'painted_label TEXT']) {
+  try { db.exec(`ALTER TABLE complaints ADD COLUMN ${col}`); } catch { /* уже есть */ }
+}
+/** Через сколько после покраски темы бот закрывает жалобу сам */
+const AUTO_CLOSE_SEC = 24 * 3600;
 
 /**
  * Сроки по жалобе (от подачи на форуме): дедлайн ответа — нажать «Принять», дедлайн закрытия — закрыть жалобу.
@@ -74,34 +80,57 @@ async function notifyOverdue(client, c, kind) {
   for (const id of overdueRecipients(c)) logSent(`Просрочка по жалобе №${c.number}`, id, await sendDM(client, id, payload));
 }
 
-const DEEP_PER_SYNC = 5; // сколько старых тем (дальше 3-й страницы) открывать напрямую за один проход
+const DEEP_PER_SYNC = 5; // сколько тем открывать напрямую за один проход (ушедшие дальше 3-й страницы и новые ответы)
 
-/** Записывает число ответов в теме. Закрытая на форуме тема жалобу в боте не закрывает — это делает человек. */
-function applyState(id, { replies }) {
-  db.prepare('UPDATE complaints SET replies=?, forum_checked_ts=? WHERE thread_id=?').run(replies, nowTs(), id);
+/** «Покраска» темы — итоговая метка на форуме; через 24 ч после неё бот закрывает жалобу сам (closeFromForum) */
+const PAINT = /^(рассмотрено|отказано)$/i;
+/**
+ * Состояние темы с форума: число ответов, время первого и последнего ответа, покраска.
+ * Время покраски форум не отдаёт — это момент, когда бот впервые увидел итоговую метку (проверка раз в 3 минуты);
+ * перекрасили — отсчёт заново, метку сняли — покраски нет. Ничего из этого не показывается на карточках.
+ */
+function applyState(id, s) {
+  const c = db.prepare('SELECT painted_label FROM complaints WHERE thread_id=?').get(id);
+  const now = nowTs();
+  db.prepare(`UPDATE complaints SET replies=?, forum_checked_ts=?,
+      first_reply_ts=COALESCE(first_reply_ts, ?), last_reply_ts=COALESCE(?, last_reply_ts), last_post_url=COALESCE(?, last_post_url)
+      WHERE thread_id=?`)
+    .run(s.replies, now, s.firstReplyTs ?? null, s.lastReplyTs ?? (s.replies > 0 ? s.lastTs ?? null : null), s.lastPostUrl ?? null, id);
+  const label = (s.label ?? '').trim();
+  if (PAINT.test(label)) {
+    if (c?.painted_label !== label) db.prepare('UPDATE complaints SET painted_ts=?, painted_label=? WHERE thread_id=?').run(now, label, id);
+  } else if (c?.painted_label) {
+    db.prepare('UPDATE complaints SET painted_ts=NULL, painted_label=NULL WHERE thread_id=?').run(id);
+  }
 }
 
-/** Обновляет по форуму число ответов и закрытые темы. */
+/** Обновляет по форуму ответы, метки и закрытые темы. */
 async function syncForum(client, forumUrl, res) {
-  const open = db.prepare(`SELECT thread_id, url FROM complaints WHERE status IN ('new','assigned','accepted')`).all();
+  const open = db.prepare(`SELECT thread_id, url, replies, first_reply_ts, last_post_url, painted_label FROM complaints
+    WHERE status IN ('new','assigned','accepted')`).all();
   if (!open.length) return;
   const byId = new Map((await fetchThreads(forumUrl, 3)).map((t) => [t.id, t]));
   const missing = [];
+  const details = []; // в списке, но нужно открыть тему: появились ответы (время первого / последнего) или покрасили
   for (const c of open) {
     const t = byId.get(c.thread_id);
     if (t) {
+      const painted = PAINT.test((t.label ?? '').trim());
+      if ((t.replies > 0 && (!c.first_reply_ts || t.replies !== c.replies)) || (painted && !c.last_post_url)) details.push(c);
       applyState(c.thread_id, t);
       await syncThread(client, t).catch((e) => console.error(`тема ${t.id}:`, e.message));
     } else missing.push(c);
   }
-  // темы, ушедшие дальше 3-й страницы: открываем напрямую, по чуть-чуть, начиная с давно не проверенных
+  // темы, ушедшие дальше 3-й страницы: открываем напрямую, по чуть-чуть, начиная с давно не проверенных;
+  // темы с новыми ответами — первыми
   const gone = new Set(db.prepare('SELECT thread_id FROM complaints WHERE forum_gone=1').all().map((r) => r.thread_id));
   const ids = missing.map((c) => c.thread_id).filter((id) => !gone.has(id));
   const order = new Map(db.prepare(`SELECT thread_id, forum_checked_ts FROM complaints WHERE status IN ('new','assigned','accepted')`)
     .all().map((r) => [r.thread_id, r.forum_checked_ts ?? 0]));
   ids.sort((a, b) => order.get(a) - order.get(b));
-  for (const id of ids.slice(0, DEEP_PER_SYNC)) {
-    const c = missing.find((x) => x.thread_id === id);
+  const queue = [...details.map((c) => c.thread_id), ...ids].slice(0, DEEP_PER_SYNC);
+  for (const id of queue) {
+    const c = open.find((x) => x.thread_id === id);
     try {
       const s = await fetchThreadState(c.url);
       applyState(id, s);
@@ -130,6 +159,14 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
   const now = nowTs();
   const open = db.prepare(OPEN_SQL).all();
   for (const f of open) {
+    // тему покрасили («Рассмотрено» / «Отказано») 24 ч назад, а в боте жалоба открыта — закрывает сам бот.
+    // Жалобы без исполнителя сюда не попадают (OPEN_SQL) — висят, пока их не назначат
+    if (f.painted_ts && now - f.painted_ts >= AUTO_CLOSE_SEC) {
+      if (await closeFromForum(client, f).catch((e) => { console.error(`автозакрытие №${f.number}: ${e.message}`); return false; })) {
+        res.closed++;
+        continue;
+      }
+    }
     // 0) не нажал «Принять» до дедлайна ответа (24 ч с подачи) — вместо первого напоминания «⚠️ Просрочен дедлайн ответа!»
     // исполнителю и карточка в канал просрочек; напоминание этого же этапа уже не шлём
     if (f.status === 'assigned' && f.respond_by && now >= f.respond_by && !f.notified_respond) {
