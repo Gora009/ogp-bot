@@ -1,9 +1,0 @@
-[Unit]
-Description=OGP bot: выкладка с GitHub (только подписанные коммиты)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/ogp-deploy
-TimeoutStartSec=600
