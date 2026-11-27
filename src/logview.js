@@ -322,7 +322,10 @@ export async function handleLogs(client, i) {
     // файлом — строки журнала в том виде, как они записаны на сервере (как раньше), только отобранные фильтрами
     const body = list.slice().reverse().map((e) => e.raw).join('\n');
     return i.reply({
-      content: `Журнал за ${ru(st.day)} · ${TYPES[st.type][0]}${st.user ? ` · ${who(st.user)}` : ''}${st.q ? ` · «${st.q}»` : ''} — записей: ${list.length}`,
+      // Discord показывает у файла только первые строки — пишем, сколько всего и за какое время, чтобы было видно, что выгружено всё
+      content: `Журнал за ${ru(st.day)} · ${TYPES[st.type][0]}${st.user ? ` · ${who(st.user)}` : ''}${st.q ? ` · «${st.q}»` : ''} — ` +
+        `записей: ${list.length}${list.length ? `, с ${list.at(-1).time} до ${list[0].time}` : ''}\n` +
+        '-# В предпросмотре видно только начало — нажмите на файл, чтобы открыть целиком.',
       files: [new AttachmentBuilder(Buffer.from(body || 'Пусто', 'utf8'), { name: `bot-${st.day}.log` })], ...EPH,
     });
   }
