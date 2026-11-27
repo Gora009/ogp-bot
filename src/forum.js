@@ -48,7 +48,7 @@ const loggedOut = (html) => /<html[^>]*data-logged-in="false"/.test(html);
 let account = null; // под кем бот на форуме — пишем в журнал при входе и при смене
 const NO_LOGIN = 'форум не пускает гостей, а вход бота недействителен — обновите куку: bash /opt/ogp-bot/deploy/set-forum.sh';
 
-async function fetchHtml(url) {
+export async function fetchHtml(url) {
   const res = await fetch(fresh(url), {
     headers: { 'User-Agent': UA, 'Cache-Control': 'no-cache', ...(jar.size ? { Cookie: cookieHeader() } : {}) },
     signal: AbortSignal.timeout(15000),
@@ -226,15 +226,28 @@ export function applicantFromTitle(title) {
 /**
  * Состояние одной темы прямо со страницы — для жалоб, которые уже ушли дальше 3-й страницы раздела.
  * replies — сколько ответов видно на первой странице темы (если страниц несколько, считаем «есть ответы»).
+ * firstReplyTs / lastReplyTs — время первого и последнего ответа (последний — с последней страницы темы),
+ * lastPostUrl — ссылка на последний ответ (ей бот закрывает жалобу сам, см. closeFromForum).
  */
 export async function fetchThreadState(url) {
   const $ = cheerio.load(await fetchHtml(url));
-  const posts = $('article.message--post').length;
-  if (!posts) throw new Error('тема не найдена или недоступна');
+  const posts = $('article.message--post');
+  if (!posts.length) throw new Error('тема не найдена или недоступна');
+  const timeOf = (q, el) => Number(q(el).find('.message-attribution-main time.u-dt').attr('data-timestamp')) || null;
+  const base = url.replace(/(\/threads\/[^/]+\.\d+\/).*$/, '$1');
+  const postUrl = (q, el) => { const id = /(\d+)$/.exec(q(el).attr('id') ?? '')?.[1]; return id ? `${base}post-${id}` : null; };
+  // последний ответ — на последней странице темы
+  const lastPage = Math.max(0, ...$('.pageNav-page a').map((_, a) => Number($(a).text()) || 0).get());
+  const $last = lastPage > 1 ? cheerio.load(await fetchHtml(`${base}page-${lastPage}`)) : $;
+  const lastPosts = $last('article.message--post');
+  const many = posts.length > 1 || lastPage > 1;
   return {
     locked: $('.blockStatus-message--locked').length > 0,
     label: $('h1.p-title-value .label').first().text().replace(/\s+/g, ' ').trim() || null,
-    replies: Math.max(0, posts - 1) + ($('.pageNav-page').length ? 1 : 0),
+    replies: Math.max(0, posts.length - 1) + ($('.pageNav-page').length ? 1 : 0),
+    firstReplyTs: posts.length > 1 ? timeOf($, posts[1]) : null,
+    lastReplyTs: many && lastPosts.length ? timeOf($last, lastPosts[lastPosts.length - 1]) : null,
+    lastPostUrl: many && lastPosts.length ? postUrl($last, lastPosts[lastPosts.length - 1]) : null,
   };
 }
 
@@ -259,6 +272,8 @@ export function parseThreads(html) {
       url: BASE + a.attr('href').replace(/(\/threads\/[^/]+\.\d+\/).*$/, '$1'),
       createdTs: ts,
       replies: parseInt($el.find('.structItem-cell--meta dd').first().text().replace(/\D/g, ''), 10) || 0,
+      // время последнего сообщения в теме (без ответов — время подачи)
+      lastTs: Number($el.find('.structItem-cell--latest time').attr('data-timestamp')) || ts,
       locked: $el.hasClass('is-locked'),
       // метка темы на форуме: «На рассмотрении», «Рассмотрено», «Отказано»…
       label: $el.find('.structItem-title .label').first().text().replace(/\s+/g, ' ').trim() || null,

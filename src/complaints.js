@@ -734,6 +734,24 @@ export async function syncThread(client, t) {
 }
 
 /** Перерисовать карточки, где жалоба tid упомянута как «повторное обращение» (её закрыли, отклонили, изменили) */
+/**
+ * Автозакрытие: тему на форуме покрасили («Рассмотрено» → удовлетворена, «Отказано» → отклонена) 24 ч назад,
+ * а в боте жалоба открыта. Закрывается так же, как кнопкой «Закрыть»: карточка — закрытая, напоминания прекращаются,
+ * карточка в канале просрочек — «закрыта на форуме». Ссылка на ответ — последний ответ в теме.
+ */
+export async function closeFromForum(client, c) {
+  const result = /отказ/i.test(c.painted_label ?? '') ? 'rejected' : 'satisfied';
+  const r = db.prepare(`UPDATE complaints SET status='closed', result=?, close_url=?, closed_ts=?
+    WHERE thread_id=? AND status IN ('assigned','accepted')`).run(result, c.last_post_url ?? c.url, nowTs(), c.thread_id);
+  if (!r.changes) return false; // уже закрыли вручную
+  const f = getComplaint(c.thread_id);
+  console.log(`Жалоба №${c.number} закрыта автоматически: на форуме «${c.painted_label}» с ${msk(c.painted_ts)}, прошло 24 ч`);
+  await refreshMessage(client, f).catch((e) => console.error(`карточка №${c.number}: ${e.message}`));
+  await resolveAlerts(client, f, closedText(null), null, complaintEmbed(f)).catch(() => {});
+  await refreshRepeatDependents(client, f.thread_id).catch(() => {});
+  return true;
+}
+
 export async function refreshRepeatDependents(client, tid) {
   for (const d of repeatDependents(tid)) await refreshMessage(client, d).catch(() => {});
 }
