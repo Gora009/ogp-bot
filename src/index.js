@@ -260,6 +260,8 @@ function boot(useMembers) {
     loop('mentoring', 60_000, () => mnt.checkMentoring(client));
     // начался отпуск (через бота или роль «Отпуск» вручную) — жалобы сотрудника другим прокурорам
     loop('handover', 60_000, () => handOverOnLeave(client));
+    // «Текущая работа» на заявках на отпуск и увольнение, ждущих решения, — актуальная
+    loop('pending-work', 60_000, async () => { await vac.refreshPendingWork(client); await res.refreshPendingWork(client); });
     loop('forms', 30_000, async () => {
       const n = await pollForms(client);
       if (n) console.log(`Ответов Google Форм: ${n}`);

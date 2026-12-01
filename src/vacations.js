@@ -351,3 +351,17 @@ setHandoverHook(async (client, id) => {
   const v = getVac(id);
   if (v?.status === 'approved') await updateCards(client, v, { content: '', embeds: [decidedEmbed(v)], components: cancelRow(v) });
 });
+
+/**
+ * «Текущая работа» на заявках, которые ждут решения, — всегда как сейчас: жалобу закрыли или передали — строка
+ * в карточке меняется (раз в минуту, правится только изменившаяся карточка).
+ */
+const shownWork = new Map();
+export async function refreshPendingWork(client) {
+  for (const v of db.prepare(`SELECT * FROM vacations WHERE status='pending'`).all()) {
+    const block = workBlock(v.user_id);
+    if (shownWork.get(v.id) === block) continue;
+    shownWork.set(v.id, block);
+    await updateCards(client, v, { embeds: [requestEmbed(v)] });
+  }
+}

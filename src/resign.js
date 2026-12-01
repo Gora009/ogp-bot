@@ -109,3 +109,14 @@ export async function handleResign(client, i) {
     return;
   }
 }
+
+/** «Текущая работа» на заявлениях, которые ждут решения, — всегда как сейчас (раз в минуту, только изменившиеся) */
+const shownWork = new Map();
+export async function refreshPendingWork(client) {
+  for (const r of db.prepare(`SELECT * FROM resignations WHERE status='pending'`).all()) {
+    const block = workBlock(r.user_id);
+    if (shownWork.get(r.id) === block) continue;
+    shownWork.set(r.id, block);
+    await editAll(client, 'res', r.id, { embeds: [requestEmbed(r)] });
+  }
+}
