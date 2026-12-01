@@ -3,6 +3,7 @@ import {
   TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db } from './db.js';
+import { workChanged } from './events.js';
 import { destinations, editAll, mirrorsOf, sendAll } from './mirror.js';
 import { can, hasRulesFor, isLeader, isJudge, isSenior } from './access.js';
 import { C, COLOR, EPH, isProsecutor, msk, nowTs, parseDate, safeText, sendDM, stamp } from './util.js';
@@ -193,6 +194,7 @@ async function createCase(client, i, { owner, number, accused, passport, date, d
   addHistory(uin, 'submit', i.user.id, { document, accused, passport: passport || '—', opened_date: date });
   const sent = await sendAll(client, reviewChannels, { embeds: [reviewEmbed(c)], components: reviewComponents(uin) }, { kind: 'case', ref: uin });
   if (sent[0]) db.prepare('UPDATE cases SET review_channel_id=?, review_message_id=? WHERE uin=?').run(sent[0].channelId, sent[0].id, uin);
+  workChanged(client, owner);
   if (existing) await retireCards(client, existing, oldCards, sent);
   // прокурору в ЛС — как в оригинале
   const delivered = await sendDM(client, owner, { embeds: [new EmbedBuilder().setColor(C.success)
@@ -369,6 +371,7 @@ async function finalize(client, i, c, status, comment, action = null, value = nu
   db.prepare(`UPDATE cases SET status=?, comment=?, decided_by=?, decided_ts=?, action=?, action_value=?, action_by=?
               WHERE uin=?`).run(status, comment ?? null, i.user.id, nowTs(), action, value, action ? i.user.id : null, c.uin);
   const f = getCase(c.uin);
+  workChanged(client, f.prosecutor_id);
   addHistory(c.uin, 'decision', i.user.id, { status, comment: comment ?? null, action, action_value: value });
   sendDM(client, f.prosecutor_id, { embeds: [decisionEmbed(f)] });
   return f;

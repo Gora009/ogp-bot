@@ -2,6 +2,7 @@ import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db } from './db.js';
+import { onWorkChange } from './events.js';
 import { can, isLeader, roleIdsWith } from './access.js';
 import { destinations, editAll, pingIn, sendAll } from './mirror.js';
 import { C, EPH, isProsecutor, nowTs, safeText, sendDM, stamp } from './util.js';
@@ -110,13 +111,15 @@ export async function handleResign(client, i) {
   }
 }
 
-/** «Текущая работа» на заявлениях, которые ждут решения, — всегда как сейчас (раз в минуту, только изменившиеся) */
+/** «Текущая работа» на заявлениях, которые ждут решения, — обновляется в момент изменения (src/events.js) */
 const shownWork = new Map();
-export async function refreshPendingWork(client) {
+export async function refreshPendingWork(client, userIds = null) {
   for (const r of db.prepare(`SELECT * FROM resignations WHERE status='pending'`).all()) {
+    if (userIds && !userIds.includes(r.user_id)) continue;
     const block = workBlock(r.user_id);
     if (shownWork.get(r.id) === block) continue;
     shownWork.set(r.id, block);
     await editAll(client, 'res', r.id, { embeds: [requestEmbed(r)] });
   }
 }
+onWorkChange(refreshPendingWork);

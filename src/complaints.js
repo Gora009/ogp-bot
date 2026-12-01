@@ -7,6 +7,7 @@ import { applicantFromTitle, fetchComplaintDetails, fetchFirstPost, fetchPage, f
 import { analyzeText, docWarnings, mayUseAI, resultEmbed } from './analyze.js';
 import { can, isLeader, isSenior } from './access.js';
 import { accusedIds } from './restricted.js';
+import { workChanged } from './events.js';
 import { rankById, rankOfMember, ranks, ranksInText, reviewersOf } from './hierarchy.js';
 import { conf } from './config.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
@@ -258,6 +259,7 @@ export function assign(client, c, userId, auto = false) {
     // срок считается от подачи жалобы на форуме, а не от назначения; при переназначении не сбрасывается
     .run(userId, now, respondByOf(c, now), c.close_by ?? deadlineOf(c), c.thread_id);
   const f = getComplaint(c.thread_id);
+  workChanged(client, c.assignee_id, userId); // у прежнего и нового исполнителя поменялась «Текущая работа»
   // прежнему исполнителю — его ЛС «Вам назначена жалоба» меняется на «🔄 Жалоба переназначена»;
   // если то ЛС бот не знает (отправлено до обновления или удалено) — пишет новое
   if (c.assignee_id && c.assignee_id !== userId) {
@@ -572,6 +574,7 @@ async function handleComplaint(client, i) {
     db.prepare(`UPDATE complaints SET status='closed', result=?, close_url=?, closed_ts=? WHERE thread_id=?`)
       .run(result, link, nowTs(), c.thread_id);
     const f = getComplaint(c.thread_id);
+    workChanged(client, f.assignee_id);
     if (i.isFromMessage() && isAlertMessage(i.message.id)) {
       // закрыли из канала просрочек: без отдельного ответа — сама карточка просрочки станет карточкой закрытой жалобы
       await i.deferUpdate();
@@ -745,6 +748,7 @@ export async function closeFromForum(client, c) {
     WHERE thread_id=? AND status IN ('assigned','accepted')`).run(result, c.last_post_url ?? c.url, nowTs(), c.thread_id);
   if (!r.changes) return false; // уже закрыли вручную
   const f = getComplaint(c.thread_id);
+  workChanged(client, f.assignee_id);
   console.log(`Жалоба №${c.number} закрыта автоматически: на форуме «${c.painted_label}» с ${msk(c.painted_ts)}, прошло 24 ч`);
   await refreshMessage(client, f).catch((e) => console.error(`карточка №${c.number}: ${e.message}`));
   await resolveAlerts(client, f, closedText(null), null, complaintEmbed(f)).catch(() => {});
@@ -911,6 +915,7 @@ async function reopenComplaint(client, c, byId) {
   db.prepare(`UPDATE complaints SET status=?, result=NULL, close_url=NULL, closed_ts=NULL WHERE thread_id=?`)
     .run(c.assignee_id ? 'accepted' : 'new', c.thread_id);
   const f = getComplaint(c.thread_id);
+  workChanged(client, f.assignee_id);
   console.log(`Жалоба №${c.number} (${c.thread_id}) открыта заново — ${byId}; была: ${RESULTS[c.result] ?? 'закрыта'}`);
   await refreshMessage(client, f); // закрытая карточка снова с кнопками; удалённую — публикует заново
   await refreshRepeatDependents(client, f.thread_id);

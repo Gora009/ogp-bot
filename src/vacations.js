@@ -3,6 +3,7 @@ import {
   TextDisplayBuilder, TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db } from './db.js';
+import { onWorkChange } from './events.js';
 import {
   C, COLOR, EPH, fetchMembers, fitLines, isProsecutor, mskDate, nowTs, parseDate, safeText, sendDM, stamp,
 } from './util.js';
@@ -353,15 +354,18 @@ setHandoverHook(async (client, id) => {
 });
 
 /**
- * «Текущая работа» на заявках, которые ждут решения, — всегда как сейчас: жалобу закрыли или передали — строка
- * в карточке меняется (раз в минуту, правится только изменившаяся карточка).
+ * «Текущая работа» на заявках, которые ждут решения, — всегда как сейчас: бот сам закрывает, передаёт и назначает
+ * жалобы и кураторство и в этот момент правит карточку (src/events.js). Правится только изменившаяся карточка.
+ * Без userIds — все ждущие заявки (один раз при запуске).
  */
 const shownWork = new Map();
-export async function refreshPendingWork(client) {
+export async function refreshPendingWork(client, userIds = null) {
   for (const v of db.prepare(`SELECT * FROM vacations WHERE status='pending'`).all()) {
+    if (userIds && !userIds.includes(v.user_id)) continue;
     const block = workBlock(v.user_id);
     if (shownWork.get(v.id) === block) continue;
     shownWork.set(v.id, block);
     await updateCards(client, v, { embeds: [requestEmbed(v)] });
   }
 }
+onWorkChange(refreshPendingWork);

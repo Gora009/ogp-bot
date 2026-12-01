@@ -3,6 +3,7 @@ import {
   TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
+import { workChanged } from './events.js';
 import { deleteAll, destinations, mirrorsOf, editAll, pingIn, sendAll } from './mirror.js';
 import { can } from './access.js';
 import { C, COLOR, EPH, isOnVacation, isProsecutor, msk, mskDate, nowTs, safeText, sendDM, stamp } from './util.js';
@@ -188,6 +189,7 @@ async function postCard(client, m, content = '') {
   const chIds = cardChannels().length ? cardChannels() : [f.channel_id].filter(Boolean);
   const sent = await sendAll(client, chIds, payload(f), { kind: 'mnt', ref: f.id });
   db.prepare('UPDATE mentorships SET channel_id=?, message_id=? WHERE id=?').run(sent[0]?.channelId ?? null, sent[0]?.id ?? null, f.id);
+  workChanged(client, f.mentor_id, f.mentee_id);
   return get(f.id);
 }
 /** Без смены состояния (продлили срок, сняли пометку) — правим карточку на месте */
@@ -436,6 +438,7 @@ async function submitReassign(client, i, id) {
     .run(user.id, await nameIn(i.guild, user), user.username, now, now, now + days * 86400, m.id);
   const f = await postCard(client, get(m.id), `<@${user.id}>, вам передано кураторство над <@${m.mentee_id}>.`);
   await notifyMentor(client, f);
+  workChanged(client, m.mentor_id); // у прежнего куратора кураторство ушло
   await sendDM(client, m.mentor_id, { content: `Кураторство над <@${m.mentee_id}> передано <@${user.id}>.${reason ? `\nПричина: ${reason}` : ''}` });
   return i.editReply(`✅ Кураторство переназначено: <@${m.mentor_id}> → <@${user.id}>.`);
 }
