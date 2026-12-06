@@ -251,6 +251,9 @@ export async function fetchThreadState(url) {
   };
 }
 
+/** Номер обращения из названия темы: «№717», «N717», «No717» и «#717» (так тоже пишут) */
+export const numberOf = (title) => (String(title ?? '').match(/(?:[№N]\s*o?|#)\s*(\d{1,6})/i) || [])[1] ?? null;
+
 export function parseThreads(html) {
   const $ = cheerio.load(html);
   const out = [];
@@ -266,7 +269,7 @@ export function parseThreads(html) {
     out.push({
       id,
       title,
-      number: (title.match(/[№N]\s*o?\s*(\d{1,6})/i) || [])[1] ?? null,
+      number: numberOf(title),
       author: $el.attr('data-author') || '',
       // вошедшему на форум ссылки в списке ведут на «непрочитанное» (…/unread) — нужна сама тема
       url: BASE + a.attr('href').replace(/(\/threads\/[^/]+\.\d+\/).*$/, '$1'),

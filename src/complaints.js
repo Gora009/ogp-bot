@@ -3,7 +3,7 @@ import {
   TextInputBuilder, TextInputStyle,
 } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
-import { applicantFromTitle, fetchComplaintDetails, fetchFirstPost, fetchPage, fetchThreads, uniqueThreads } from './forum.js';
+import { applicantFromTitle, fetchComplaintDetails, fetchFirstPost, fetchPage, fetchThreads, numberOf, uniqueThreads } from './forum.js';
 import { analyzeText, docWarnings, mayUseAI, resultEmbed } from './analyze.js';
 import { can, isLeader, isSenior } from './access.js';
 import { accusedIds } from './restricted.js';
@@ -839,6 +839,17 @@ export async function poll(client, forumUrl) {
   }
 }
 
+/** Номер не узнали (название с «#717» вместо «№717») — берём из названия; при запуске, только где номера нет */
+export function fillMissingNumbers() {
+  let n = 0;
+  for (const r of db.prepare('SELECT thread_id, title FROM complaints WHERE number IS NULL AND title IS NOT NULL').all()) {
+    const num = numberOf(r.title);
+    if (num) { db.prepare('UPDATE complaints SET number=? WHERE thread_id=?').run(num, r.thread_id); n++; }
+  }
+  if (n) console.log(`Номер из названия темы восстановлен у жалоб: ${n}`);
+  return n;
+}
+
 /** Иерархию поменяли — пересчитать, на кого открытые жалобы, и обновить их карточки */
 export async function recomputeTargets(client) {
   for (const c of db.prepare("SELECT thread_id, violator, target_rank FROM complaints WHERE status IN ('new','assigned','accepted')").all()) {
@@ -912,7 +923,8 @@ export const lastCatchup = () => {
  * Итог и ссылка на ответ стираются, сроки прежние; просрочки, о которых уже писали, повторно не приходят.
  */
 async function reopenComplaint(client, c, byId) {
-  db.prepare(`UPDATE complaints SET status=?, result=NULL, close_url=NULL, closed_ts=NULL WHERE thread_id=?`)
+  // покраска на форуме остаётся, но жалобу открыли вручную — автозакрытие по ней не сработает, пока тему не перекрасят
+  db.prepare(`UPDATE complaints SET status=?, result=NULL, close_url=NULL, closed_ts=NULL, painted_ts=NULL WHERE thread_id=?`)
     .run(c.assignee_id ? 'accepted' : 'new', c.thread_id);
   const f = getComplaint(c.thread_id);
   workChanged(client, f.assignee_id);
