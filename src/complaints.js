@@ -10,6 +10,7 @@ import { accusedIds } from './restricted.js';
 import { workChanged } from './events.js';
 import { rankById, rankOfMember, ranks, ranksInText, reviewersOf } from './hierarchy.js';
 import { conf } from './config.js';
+import { PETITION_COLOR, docName, isPetition, petitionOf, petitionSubject, words } from './doc.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
 import { deleteAll, destinations, editAll, messageUrl, mirrorByMessage, mirrorsOf, sendAll } from './mirror.js';
 import { groundsEmbed, groundsOf, queueGrounds, recheckForm, repeatDependents } from './grounds.js';
@@ -24,6 +25,21 @@ const YELLOW = C.warn;
 const RESULTS = { satisfied: 'удовлетворена', rejected: 'отклонена' };
 
 export const getComplaint = (id) => db.prepare('SELECT * FROM complaints WHERE thread_id=?').get(id);
+// форум не открылся при публикации: «Сведений о нарушителе» нет — неизвестно, на кого жалоба (src/deadlines.js — autoAssign)
+try { db.exec('ALTER TABLE complaints ADD COLUMN details_failed INTEGER NOT NULL DEFAULT 0'); } catch { /* уже есть */ }
+/** Сколько ждать сведений с форума, прежде чем назначить жалобу без них */
+const DETAILS_WAIT_SEC = 30 * 60;
+// ходатайство (src/doc.js): kind='petition', subject — о чём оно
+for (const col of ['kind TEXT', 'subject TEXT', 'addressed_to TEXT']) { try { db.exec(`ALTER TABLE complaints ADD COLUMN ${col}`); } catch { /* уже есть */ } }
+/**
+ * Прокурор, которому адресовано ходатайство: имя и фамилия из шапки («Прокурору Marco Royce») — по нику в базе.
+ * Несколько подошло или никто — null (назначается как обычно).
+ */
+const addresseeIdOf = (line) => {
+  if (!line) return null;
+  const ids = accusedIds(line); // имя и фамилия из ника — целыми словами, как при поиске обвиняемого
+  return ids.length === 1 ? ids[0] : null;
+};
 
 /* ---------- embed'ы ---------- */
 // Заголовок и автор приходят с публичного форума: экранируем разметку, чтобы в карточку
@@ -31,9 +47,12 @@ export const getComplaint = (id) => db.prepare('SELECT * FROM complaints WHERE t
 /** Заявитель — имя из текста жалобы (пункт 1), а не аккаунт форума: они часто различаются */
 /** Заявитель — из названия темы («…№593 ОТ ГР-А John Rosenwald»); если в названии его нет — из текста, затем аккаунт форума */
 const applicantOf = (c) => applicantFromTitle(c.title) || c.applicant || c.author || '—';
-const head = (c) =>
-  `**Номер:** №${c.number ?? '?'}\n**Тема:** ${safeText(c.title ?? '')}\n**Заявитель:** ${safeText(applicantOf(c))}\n` +
-  `**Ссылка:** [Открыть на форуме](${c.url})`;
+// ходатайство: номер — если есть, «О чём: об ознакомлении…» вместо названия темы
+const head = (c) => (isPetition(c)
+  ? `${c.number ? `**Номер:** №${c.number}\n` : ''}**О чём:** ${safeText(c.subject || c.title || '')}\n` +
+    (c.addressed_to ? `**Кому:** ${safeText(displayNameOf(c.addressed_to) ?? '')}`.replace(/:\*\* $/, `:** <@${c.addressed_to}>`) + '\n' : '')
+  : `**Номер:** №${c.number ?? '?'}\n**Тема:** ${safeText(c.title ?? '')}\n`) +
+  `**Заявитель:** ${safeText(applicantOf(c))}\n**Ссылка:** [Открыть на форуме](${c.url})`;
 
 /** Пометка дубликата в карточке — строкой в конце, как в оригинале */
 const DUP_LINE = '\n\n⚠️ **Дубликат номера жалобы!**';
@@ -81,7 +100,7 @@ const whom = (name) => name.split(' ').map((w) => {
 }).join(' ');
 /** «🔒 Жалоба на ЗГП» */
 function targetLine(c) {
-  const t = c?.target_rank ? rankById(c.target_rank) : null;
+  const t = c?.target_rank && !isPetition(c) ? rankById(c.target_rank) : null;
   return t ? `\n\n🔒 **Жалоба на ${whom(t.name)}**` : '';
 }
 /**
@@ -104,28 +123,31 @@ const CLOSED = {
   rejected: ['🔴', 'Отклонена', C.danger],
 };
 function closedEmbed(c) {
-  const [dot, word, color] = CLOSED[c.result] ?? ['⚪', 'Закрыта', C.muted];
+  const w = words(c);
+  const [dot, , color] = CLOSED[c.result] ?? ['⚪', 'Закрыта', C.muted];
+  const word = c.result ? w[c.result] : w.closedWord;
   const lines = [
-    `**Тема:** ${safeText(c.title ?? '')}`,
+    `**${w.about}:** ${safeText((isPetition(c) && c.subject) || c.title || '')}`,
     `**Заявитель:** ${safeText(applicantOf(c))}`,
     `**Ссылка:** [Форум](${c.url})`,
     ...(c.close_url ? [`**Ответ:** [Открыть](${c.close_url})`] : []),
     '',
-    `**Закрыта:** ${msk(c.closed_ts ?? nowTs())}`,
+    `**${w.closedWord}:** ${msk(c.closed_ts ?? nowTs())}`,
   ];
-  return new EmbedBuilder().setColor(color).setTitle(`${dot} Жалоба №${c.number ?? '?'} — ${word}`)
+  return new EmbedBuilder().setColor(color).setTitle(`${dot} ${docName(c)} — ${word}`)
     .setDescription(lines.join('\n')).setFooter({ text: stamp(c.closed_ts ?? nowTs()) });
 }
 
 export function complaintEmbed(c) {
   const e = new EmbedBuilder().setDescription(head(c) + targetLine(c) + (c.duplicate ? DUP_LINE : ''));
   if (c.status === 'closed') return closedEmbed(c);
+  const pet = isPetition(c); // ходатайство — бирюзовая полоска и своё название
   if (!c.assignee_id) {
-    e.setColor(C.brand).setTitle(`🔔 Жалоба №${c.number ?? '?'}`).setFooter({ text: stamp(c.created_ts) });
+    e.setColor(pet ? PETITION_COLOR : C.brand).setTitle(`${pet ? '📨' : '🔔'} ${docName(c)}`).setFooter({ text: stamp(c.created_ts) });
     return e;
   }
   const accepted = c.status === 'accepted';
-  e.setColor(YELLOW).setTitle(`${accepted ? '🟡' : '📋'} Жалоба №${c.number ?? '?'}`)
+  e.setColor(pet ? PETITION_COLOR : YELLOW).setTitle(`${accepted ? '🟡' : pet ? '📨' : '📋'} ${docName(c)}`)
     .setFooter({ text: stamp(accepted ? c.accepted_ts : c.assigned_ts) });
   e.addFields(
     { name: 'Назначено', value: displayNameOf(c.assignee_id) ? safeText(displayNameOf(c.assignee_id)) : `<@${c.assignee_id}>`, inline: true },
@@ -138,14 +160,14 @@ const STATUS_TEXT = { new: 'Новая', assigned: 'Назначена', accepte
 /** Статус в «Инфо» — значок по состоянию, как в оригинале («🟡 В работе») */
 const STATUS_ICON = { new: '🔔', assigned: '📋', accepted: '🟡', old: '📦' };
 const statusLine = (c) => (c.status === 'closed'
-  ? `${{ satisfied: '🟢', rejected: '🔴' }[c.result] ?? '⚪'} ${c.result ? `Закрыта (${RESULTS[c.result]})` : 'Закрыта'}`
+  ? `${{ satisfied: '🟢', rejected: '🔴' }[c.result] ?? '⚪'} ${words(c).closedWord}${c.result ? ` (${words(c)[c.result].toLowerCase()})` : ''}`
   : `${STATUS_ICON[c.status] ?? '•'} ${STATUS_TEXT[c.status] ?? c.status}`);
 
 /** «Инфо» — один в один с оригиналом: по три поля в ряд, дедлайны ответа и закрытия рядом */
 export function infoEmbed(c) {
   const who = nameAndTag(c.assignee_id); // «Gora💢 (@Gora💢)»
-  const e = new EmbedBuilder().setColor(C.details).setTitle(`ℹ️ Жалоба №${c.number ?? '?'}`)
-    .setDescription(`**${safeText(c.title ?? '')}**`)
+  const e = new EmbedBuilder().setColor(C.details).setTitle(`ℹ️ ${docName(c)}`)
+    .setDescription(`**${safeText(c.title ?? '')}**` + (isPetition(c) && c.subject ? `\nО чём: ${safeText(c.subject)}` : ''))
     .addFields(
       { name: 'Заявитель', value: safeText(applicantOf(c)), inline: true },
       { name: 'Статус', value: statusLine(c), inline: true },
@@ -243,7 +265,8 @@ export function messagePayload(c, page = 0) {
   if (g) embeds.push(groundsEmbed(c, g.found, g.ai));
   if (c.status === 'closed') return { content: '', embeds, components: [] };
   if (!c.assignee_id) return { content: '', embeds, components: unassignedRows(c, page) };
-  return { content: c.status === 'accepted' ? '' : `<@${c.assignee_id}>, вам назначена жалоба.`, embeds, components: actionRows(c) };
+  // упоминание исполнителя остаётся и после «Принять» — убирается только с закрытием (удовлетворена / отклонена)
+  return { content: `<@${c.assignee_id}>, вам ${words(c).assigned} ${words(c).nom}.`, embeds, components: actionRows(c) };
 }
 
 /* ---------- назначение ---------- */
@@ -263,7 +286,7 @@ export function assign(client, c, userId, auto = false) {
   // прежнему исполнителю — его ЛС «Вам назначена жалоба» меняется на «🔄 Жалоба переназначена»;
   // если то ЛС бот не знает (отправлено до обновления или удалено) — пишет новое
   if (c.assignee_id && c.assignee_id !== userId) {
-    const payload = { embeds: [new EmbedBuilder().setColor(C.muted).setTitle('🔄 Жалоба переназначена')
+    const payload = { embeds: [new EmbedBuilder().setColor(C.muted).setTitle(`🔄 ${words(c).Nom} ${words(c).reassigned}`)
       .setDescription(`${head(c)}\n\n**Новый исполнитель:** ${nameAndTag(userId)}`).setFooter({ text: stamp(now) })] };
     (async () => {
       const ch = c.dm_message_id ? await client.channels.fetch(c.dm_channel_id).catch(() => null) : null;
@@ -274,7 +297,7 @@ export function assign(client, c, userId, auto = false) {
   const dm = sendDM(client, userId, {
     embeds: [
       new EmbedBuilder().setColor(COLOR)
-        .setTitle(auto ? '📋 Вам автоматически назначена жалоба' : '📋 Вам назначена жалоба')
+        .setTitle(`${isPetition(f) ? '📨' : '📋'} Вам ${auto ? 'автоматически ' : ''}${words(f).assigned} ${words(f).nom}`)
         .setDescription(`${head(f)}\n\n**Дедлайн ответа:** ${msk(f.respond_by)}\n**Дедлайн закрытия:** ${msk(f.close_by)}`)
         .setFooter({ text: stamp(now) }),
     ],
@@ -322,6 +345,9 @@ export function pickAuto(c = null, exclude = []) {
              (SELECT COUNT(*) FROM complaints c WHERE c.assignee_id=p.user_id AND c.status IN ('assigned','accepted')),
              RANDOM()`).all(n, n);
   const fit = rows.filter((p) => !skip.has(p.user_id) && fitsRank(c, p.rank_id));
+  // ходатайство адресовано конкретному прокурору («Прокурору Marco Royce») — ему, если он может его взять
+  // (не в отпуске, распределение не выключено, есть право «Прокурор»); иначе — как обычно
+  if (c?.addressed_to && fit.some((p) => p.user_id === c.addressed_to)) return c.addressed_to;
   // высшая должность (ГП) автоматически получает жалобу, только если больше её рассматривать некому
   // (жалоба на Первого ЗГП); вручную на ГП назначить можно любую
   const top = ranks()[0]?.id;
@@ -538,14 +564,14 @@ async function handleComplaint(client, i) {
     if (!canAct(i, c) && !canControl(i)) return deny(i);
     if (c.status === 'closed') return alreadyClosed(i, c);
     // статус — выбором из списка, а не текстом: опечатка («отказано», «не удовл») больше не срывает закрытие
-    return i.showModal(new ModalBuilder().setCustomId(`c:cm:${c.thread_id}`).setTitle('Закрытие жалобы').addLabelComponents(
+    return i.showModal(new ModalBuilder().setCustomId(`c:cm:${c.thread_id}`).setTitle(isPetition(c) ? 'Закрытие ходатайства' : 'Закрытие жалобы').addLabelComponents(
       new LabelBuilder().setLabel('Ссылка на ответ').setTextInputComponent(
         new TextInputBuilder().setCustomId('link').setStyle(TextInputStyle.Short)
           .setPlaceholder('https://forum.gta5rp.com/threads/...').setRequired(true).setMaxLength(300)),
       new LabelBuilder().setLabel('Статус').setStringSelectMenuComponent(
         new StringSelectMenuBuilder().setCustomId('result').setPlaceholder('Выберите статус').addOptions(
-          { label: 'Удовлетворена', value: 'satisfied', emoji: '🟢' },
-          { label: 'Отклонена', value: 'rejected', emoji: '🔴' }))));
+          { label: words(c).satisfied, value: 'satisfied', emoji: '🟢' },
+          { label: words(c).rejected, value: 'rejected', emoji: '🔴' }))));
   }
   if (action === 'cm') {
     if (!canAct(i, c) && !canControl(i)) return deny(i);
@@ -561,6 +587,15 @@ async function handleComplaint(client, i) {
         content: caption
           ? '⚠️ Вставилась подпись ссылки, а не сама ссылка. На форуме нажмите на номер ответа (#2, #3…) справа вверху сообщения и скопируйте адрес из адресной строки браузера.'
           : 'Ссылка должна вести на форум: https://forum.gta5rp.com/threads/...', ...EPH });
+    }
+    // ссылка на ДРУГУЮ жалобу — ошибка (перепутали вкладки). Ответ в теме «Постановления…» и ссылки на сообщение
+    // (/posts/…, /goto/…) — принимаем: решения публикуют и там
+    const linkThread = Number(/\/threads\/(?:[^/?#]*\.)?(\d+)/i.exec(link)?.[1] ?? 0);
+    const otherComplaint = linkThread && linkThread !== c.thread_id
+      ? db.prepare('SELECT number FROM complaints WHERE thread_id=?').get(linkThread) : null;
+    if (otherComplaint) {
+      console.warn(`Жалоба №${c.number} не закрыта: ссылка на другую жалобу №${otherComplaint.number ?? '?'} (${link.slice(0, 100)})`);
+      return i.reply({ content: `⚠️ Ссылка ведёт на другую жалобу (№${otherComplaint.number ?? '?'}), а не на №${c.number ?? '?'}. Вставьте ссылку на ответ в теме этой жалобы: ${c.url}`, ...EPH });
     }
     // новый вид формы — выбор из списка; старая форма (открыта до обновления) — текст
     let result = null;
@@ -605,7 +640,7 @@ async function handleComplaint(client, i) {
     const text = await fetchFirstPost(c.url).catch(() => null);
     if (!text) return i.followUp({ content: '⚠️ Не удалось открыть тему жалобы на форуме. Попробуйте позже.', ...EPH });
     const r = await analyzeText(text, 'complaint', i.user.id, { paid: await mayUseAI(client, i) });
-    const summary = resultEmbed({ title: `Жалоба №${c.number ?? '—'}`, url: c.url, typeLabel: 'Краткое содержание', ...r, warnings: docWarnings(text) });
+    const summary = resultEmbed({ title: docName(c), url: c.url, typeLabel: 'Краткое содержание', ...r, warnings: docWarnings(text) });
     return i.editReply({ embeds: [info, summary], components: extendRows(i, c), __noLogo: true });
   }
   if (action === 'xr' || action === 'xc') {
@@ -636,18 +671,24 @@ async function handleComplaint(client, i) {
 /* ---------- опрос форума ---------- */
 async function postComplaint(client, t) {
   // пункты жалобы: «Сведения о нарушителе» → уровень жалобы, «Сведения о заявителе» → имя заявителя
-  const { violator, applicant } = await fetchComplaintDetails(t.url)
-    .catch((e) => { console.error('complaint details:', e.message); return {}; });
+  let detailsFailed = 0;
+  const { violator, applicant, petition, subject, addressee } = await fetchComplaintDetails(t.url)
+    .catch((e) => { console.error(`complaint details №${t.number}: ${e.message} — назначу, когда форум ответит`); detailsFailed = 1; return {}; });
+  const kind = petitionOf(t.title) || petition ? 'petition' : 'complaint';
+  const to = kind === 'petition' ? addresseeIdOf(addressee) : null;
   const dup = isDuplicate(t.number, t.id, applicantFromTitle(t.title) ?? applicant) ? 1 : 0;
   // на кого жалоба по иерархии: ЗГП, прокурор… — тогда её получают только те, кто рассматривает эту должность
-  const target = targetRankOf(violator);
+  const target = kind === 'petition' ? null : targetRankOf(violator);
   const restricted = target ? 1 : 0;
-  db.prepare(`INSERT INTO complaints(thread_id,number,title,author,url,created_ts,duplicate,posted_ts,replies,violator,restricted,applicant,target_rank)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  db.prepare(`INSERT INTO complaints(thread_id,number,title,author,url,created_ts,duplicate,posted_ts,replies,violator,restricted,applicant,target_rank,details_failed,kind,subject,addressed_to)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(t.id, t.number, t.title, t.author, t.url, t.createdTs, dup, nowTs(), t.replies, violator ?? null, restricted,
-      applicantFromTitle(t.title) ?? applicant ?? null, target);
-  // автоназначение «сразу» — карточка выходит уже с исполнителем (настраивается в /settings)
-  if (conf.autoAssignSec() === 0) {
+      applicantFromTitle(t.title) ?? applicant ?? null, target, detailsFailed, kind,
+      kind === 'petition' ? subject ?? petitionSubject(t.title) : null, to);
+  if (to) console.log(`${docName(getComplaint(t.id))}: адресовано ${displayNameOf(to) ?? to}`);
+  // автоназначение «сразу» — карточка выходит уже с исполнителем (настраивается в /settings).
+  // Сведения о нарушителе не получены — сразу не назначаем: жалоба может быть на руководство (или на того, кому её дали бы)
+  if (conf.autoAssignSec() === 0 && conf.automation() && !detailsFailed) {
     const uid = pickAuto(getComplaint(t.id));
     if (uid) assign(client, getComplaint(t.id), uid, true);
   }
@@ -852,12 +893,79 @@ export function fillMissingNumbers() {
 
 /** Иерархию поменяли — пересчитать, на кого открытые жалобы, и обновить их карточки */
 export async function recomputeTargets(client) {
-  for (const c of db.prepare("SELECT thread_id, violator, target_rank FROM complaints WHERE status IN ('new','assigned','accepted')").all()) {
-    const t = targetRankOf(c.violator);
+  for (const c of db.prepare("SELECT thread_id, violator, target_rank, kind FROM complaints WHERE status IN ('new','assigned','accepted')").all()) {
+    const t = c.kind === 'petition' ? null : targetRankOf(c.violator);
     if (t === c.target_rank) continue;
     db.prepare('UPDATE complaints SET target_rank=?, restricted=? WHERE thread_id=?').run(t, t ? 1 : 0, c.thread_id);
     await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {});
+    await fixAssignee(client, getComplaint(c.thread_id)).catch((e) => console.error(`исполнитель жалобы: ${e.message}`));
   }
+}
+
+/**
+ * Стало известно, на кого жалоба (сведения пришли позже, нарушитель исправил текст, поменяли иерархию), а исполнитель
+ * ей больше не подходит — сам обвиняемый или не рассматривает эту должность: передаём подходящему, как автоназначение.
+ * Отпуск и «распределение выключено» не трогаем — это решают передача при отпуске и руководство.
+ */
+export async function fixAssignee(client, c) {
+  if (!c?.assignee_id || !['assigned', 'accepted'].includes(c.status)) return false;
+  const accused = accusedIds(c.violator).includes(c.assignee_id);
+  const rank = db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(c.assignee_id)?.rank_id;
+  if (!accused && fitsRank(c, rank)) return false;
+  const why = accused ? 'исполнитель — сам обвиняемый' : `её рассматривают: ${reviewerNames(c).join(', ') || '—'}`;
+  const to = conf.automation() ? pickAuto(c, [c.assignee_id]) : null;
+  const was = displayNameOf(c.assignee_id) ?? c.assignee_id;
+  if (!to) {
+    console.warn(`Жалоба №${c.number}: исполнитель ${was} не подходит (${why}) — ${conf.automation() ? 'передать некому' : 'автоматика выключена'}, переназначьте вручную`);
+    return false;
+  }
+  console.log(`Жалоба №${c.number}: исполнитель ${was} не подходит (${why}) — передана ${displayNameOf(to) ?? to}`);
+  await reassign(client, c, to, true);
+  return true;
+}
+
+/**
+ * Жалоба, у которой при публикации не открылись сведения с форума: пробуем снова (из автоназначения).
+ * Возвращает свежую жалобу, если её уже можно назначать, или null — подождать ещё.
+ */
+export async function retryDetails(client, c) {
+  if (!c.details_failed) return c;
+  const d = await fetchComplaintDetails(c.url).catch(() => null);
+  if (d) {
+    const kind = petitionOf(c.title) || d.petition ? 'petition' : 'complaint';
+    const target = kind === 'petition' ? null : targetRankOf(d.violator);
+    db.prepare('UPDATE complaints SET violator=?, target_rank=?, restricted=?, applicant=COALESCE(applicant, ?), details_failed=0, kind=?, subject=?, addressed_to=? WHERE thread_id=?')
+      .run(d.violator ?? null, target, target ? 1 : 0, d.applicant ?? null, kind, kind === 'petition' ? d.subject ?? petitionSubject(c.title) : null,
+        kind === 'petition' ? addresseeIdOf(d.addressee) : null, c.thread_id);
+    const f = getComplaint(c.thread_id);
+    console.log(`Жалоба №${c.number}: сведения с форума получены${target ? ` — на ${rankById(target)?.name}` : ''}`);
+    await refreshMessage(client, f).catch(() => {});
+    return f;
+  }
+  if (nowTs() - (c.posted_ts ?? 0) < DETAILS_WAIT_SEC) return null;
+  db.prepare('UPDATE complaints SET details_failed=0 WHERE thread_id=?').run(c.thread_id);
+  console.warn(`Жалоба №${c.number}: форум не отдаёт сведения о нарушителе ${DETAILS_WAIT_SEC / 60} мин — назначаю без них, проверьте вручную`);
+  return getComplaint(c.thread_id);
+}
+
+/**
+ * Жалобы, сохранённые до появления ходатайств (kind пустой): по названию темы «Ходатайство…» — ходатайство
+ * (о чём — из текста темы), остальные — жалобы. Карточки ходатайств перерисовываются (и закрытые тоже).
+ */
+export async function classifyStored(client) {
+  const rows = db.prepare('SELECT * FROM complaints WHERE kind IS NULL').all();
+  if (!rows.length) return 0;
+  const pets = rows.filter((c) => c.status !== 'old' && petitionOf(c.title));
+  const set = db.prepare("UPDATE complaints SET kind='complaint' WHERE thread_id=?");
+  for (const c of rows) if (!pets.includes(c)) set.run(c.thread_id);
+  for (const c of pets) {
+    const d = await fetchComplaintDetails(c.url).catch(() => null);
+    db.prepare("UPDATE complaints SET kind='petition', subject=?, target_rank=NULL, restricted=0 WHERE thread_id=?")
+      .run(d?.subject ?? petitionSubject(c.title), c.thread_id);
+    await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {});
+  }
+  if (pets.length) console.log(`Ходатайства среди сохранённых жалоб: ${pets.map((c) => docName({ ...c, kind: "petition" })).join(", ")}`);
+  return pets.length;
 }
 
 /** Перерисовывает карточки жалоб в работе — после обновления бота они сразу в новом виде */
@@ -924,8 +1032,9 @@ export const lastCatchup = () => {
  */
 async function reopenComplaint(client, c, byId) {
   // покраска на форуме остаётся, но жалобу открыли вручную — автозакрытие по ней не сработает, пока тему не перекрасят
+  // не принимали («Принять» не нажимали) — снова «Назначена», а не «В работе»
   db.prepare(`UPDATE complaints SET status=?, result=NULL, close_url=NULL, closed_ts=NULL, painted_ts=NULL WHERE thread_id=?`)
-    .run(c.assignee_id ? 'accepted' : 'new', c.thread_id);
+    .run(!c.assignee_id ? 'new' : c.accepted_ts ? 'accepted' : 'assigned', c.thread_id);
   const f = getComplaint(c.thread_id);
   workChanged(client, f.assignee_id);
   console.log(`Жалоба №${c.number} (${c.thread_id}) открыта заново — ${byId}; была: ${RESULTS[c.result] ?? 'закрыта'}`);
@@ -985,16 +1094,12 @@ export async function recheckOpenComplaints(client) {
     const form = await recheckForm(c).catch(() => false);
     // нарушитель и «на кого» жалоба — заново с форума (распознавание улучшается)
     const violator = (await fetchComplaintDetails(c.url).catch(() => null))?.violator;
-    const target = violator ? targetRankOf(violator) : c.target_rank;
+    const target = isPetition(c) ? null : violator ? targetRankOf(violator) : c.target_rank;
     const moved = !!violator && (violator !== c.violator || target !== c.target_rank);
-    if (moved) {
-      db.prepare('UPDATE complaints SET violator=?, target_rank=?, restricted=? WHERE thread_id=?').run(violator, target, target ? 1 : 0, c.thread_id);
-      const f = getComplaint(c.thread_id);
-      if (f.assignee_id && ineligible(f, f.assignee_id)) {
-        console.log(`Жалоба №${c.number}: исполнитель ${displayNameOf(f.assignee_id) ?? f.assignee_id} не подходит — ${ineligible(f, f.assignee_id)}`);
-      }
-    }
+    if (moved) db.prepare('UPDATE complaints SET violator=?, target_rank=?, restricted=?, details_failed=0 WHERE thread_id=?').run(violator, target, target ? 1 : 0, c.thread_id);
     if (renamed || form || moved) { n++; await refreshMessage(client, getComplaint(c.thread_id)).catch(() => {}); }
+    // исполнитель больше не подходит (обвиняемый, не та должность) — передаём
+    if (moved) await fixAssignee(client, getComplaint(c.thread_id)).catch((e) => console.error(`исполнитель жалобы №${c.number}: ${e.message}`));
   }
   if (n) console.log(`Открытые жалобы перепроверены: обновлено карточек ${n}`);
   return n;

@@ -3,6 +3,7 @@ import { cfg } from './util.js';
 import { isVacationRole, namePerms, norm, positionOf } from './roles.js';
 import { rankOfMember } from './hierarchy.js';
 import { conf } from './config.js';
+import { isMainGuild } from './guard.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS access (
   target_id TEXT NOT NULL, kind TEXT NOT NULL, perm TEXT NOT NULL, PRIMARY KEY (target_id, perm))`);
@@ -68,7 +69,8 @@ export const setAccessClient = (c) => { clientRef = c; };
 const rules = (perm) => db.prepare(`SELECT kind, target_id FROM access WHERE perm=? AND kind IN ('role','user')`).all(perm);
 const denied = (perm) => new Set(db.prepare(`SELECT target_id FROM access WHERE perm=? AND kind='role_deny'`).all(perm).map((r) => r.target_id));
 /** Даёт ли роль право по своему названию (с учётом снятия в /settings) */
-const roleByName = (role, perm, deny = denied(perm)) => !!role && !deny.has(role.id) && namePerms(role.name).includes(perm);
+// только роли основного сервера ОГП (src/guard.js): на другом сервере роль с «правильным» названием может создать кто угодно
+const roleByName = (role, perm, deny = denied(perm)) => !!role && isMainGuild(role.guild?.id) && !deny.has(role.id) && namePerms(role.name).includes(perm);
 /** Все роли всех серверов бота */
 const allRoles = () => (clientRef ? [...clientRef.guilds.cache.values()].flatMap((g) => [...g.roles.cache.values()]) : []);
 
@@ -154,22 +156,45 @@ export const isSeniorMember = (m) => memberHas(m, 'senior') || memberHas(m, 'app
  */
 /** Есть роль «Отпуск» — из /settings или любая роль с названием «Отпуск» (в том числе выданная вручную) */
 export const hasLeaveRole = (m) => [...(m?.roles?.cache?.values?.() ?? [])]
-  .some((r) => r.id === conf.vacationRoleId() || isVacationRole(norm(r.name)));
+  .some((r) => r.id === conf.vacationRoleId() || (isMainGuild(r.guild?.id) && isVacationRole(norm(r.name))));
+
+/**
+ * Один человек на всех серверах бота: тот же участник из других серверов (из памяти). Запись в базе прокуроров
+ * собирается со всех сразу — иначе роли второго сервера перезаписывали бы роли основного, а уход со второго
+ * сервера удалял бы прокурора из базы.
+ */
+export function everywhere(member) {
+  const id = member?.id ?? member?.user?.id;
+  const others = clientRef ? [...clientRef.guilds.cache.values()].filter((g) => g.id !== member?.guild?.id)
+    .map((g) => g.members.cache.get(id)).filter(Boolean) : [];
+  return [member, ...others].filter((m) => m?.roles?.cache);
+}
+/** Сведения для базы прокуроров по всем серверам; null — ни на одном сервере он не прокурор и без должности */
+export function prosecutorFacts(members) {
+  const list = members.filter((m) => m && !m.user?.bot);
+  if (!list.length) return null;
+  const senior = list.some(isSeniorMember) ? 1 : 0;
+  const takes = senior || list.some((m) => memberHas(m, 'prosecutor')) ? 1 : 0;
+  const rank = list.map(rankOfMember).filter(Boolean).sort((a, b) => a.sort - b.sort)[0] ?? null;
+  if (!takes && !rank) return null;
+  const main = list.find((m) => isMainGuild(m.guild?.id)) ?? list[0];
+  return {
+    name: main.displayName ?? main.user?.username ?? main.id, senior, takes, leave: list.some(hasLeaveRole) ? 1 : 0,
+    rank, position: rank?.name ?? list.filter((m) => isMainGuild(m.guild?.id)).map(positionOf).find(Boolean) ?? null,
+  };
+}
 
 export function syncProsecutorRecord(member) {
   if (!member?.roles?.cache || member.user?.bot) return;
-  const senior = isSeniorMember(member) ? 1 : 0;
   const row = db.prepare('SELECT name, senior, position, rank_id, on_leave, takes FROM prosecutors WHERE user_id=?').get(member.id);
-  const leave = hasLeaveRole(member) ? 1 : 0;
-  const rank = rankOfMember(member);
   // получает жалобы — только с правом «Прокурор» (/settings → Доступ) или старший состав.
   // Должность из иерархии сама по себе жалоб не даёт: роль «Помощник прокурора» с снятым правом «Прокурор» в списке, но без жалоб
-  const takes = senior || memberHas(member, 'prosecutor') ? 1 : 0;
-  if (takes || rank) {
-    const name = member.displayName ?? member.user?.username ?? member.id;
-    // должность — из иерархии (/settings → Иерархия), иначе по правилам ролей
-    const position = rank?.name ?? positionOf(member);
-    const rankId = rank?.id ?? null;
+  // со всех серверов бота сразу (everywhere): роли второго сервера не перезаписывают основной
+  const p = prosecutorFacts(everywhere(member));
+  if (p) {
+    const { name, senior, takes, position } = p;
+    const leave = p.leave;
+    const rankId = p.rank?.id ?? null;
     if (!row || row.name !== name || row.senior !== senior || row.position !== position || row.rank_id !== rankId || row.on_leave !== leave || row.takes !== takes) {
       db.prepare(`INSERT INTO prosecutors(user_id,name,senior,position,rank_id,on_leave,takes) VALUES(?,?,?,?,?,?,?)
                   ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, senior=excluded.senior, position=excluded.position,

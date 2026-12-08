@@ -1,9 +1,9 @@
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, GatewayIntentBits, MessageFlags, ModalBuilder, RoleSelectMenuBuilder,
-  SeparatorBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
+  SectionBuilder, SeparatorBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
-import { PERMS, can, hasAnyRules, notifyAccessChange, roleIdsWith, setRolesFor, userIdsWith } from './access.js';
+import { PERMS, can, notifyAccessChange, roleIdsWith, setRolesFor, userIdsWith } from './access.js';
 import { addRank, moveRank, rankById, rankByName, ranks, removeRank, resetHierarchy, setKeywordsOf, setReviews, targetsOf } from './hierarchy.js';
 import { applyHierarchy } from './staff.js';
 import { autoAssignText, conf, setConf } from './config.js';
@@ -16,7 +16,7 @@ import { faq } from './faq.js';
 import { poll } from './complaints.js';
 import { syncPeople } from './people.js';
 import { mentorResponsible, mentorRoleId, setMentorResponsible, setMentorRoleId } from './mentoring.js';
-import { reglamentUrl, setReglamentUrl } from './grounds.js';
+import { petitionFormUrl, reglamentUrl, setPetitionFormUrl, setReglamentUrl } from './grounds.js';
 import { openLogs } from './logview.js';
 
 /**
@@ -38,12 +38,22 @@ const label = (l) => {
  * Раздел настроек: сверху «Настройки бота» и название раздела, дальше блоки — строка «**Заголовок**» в body
  * начинает новый блок (## Заголовок), между блоками — разделители. Как карточки на скрине «database.gov».
  */
-function section(title, subtitle, body) {
-  const c = new ContainerBuilder().setAccentColor(C.info)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**⚙️ Настройки бота**\n# ${title}\n-# ${subtitle}`));
+/** Кнопка справа от блока: в body после «**Заголовок**» — side(кнопка) */
+const side = (button) => ({ side: button });
+/** Текст, справа от которого кнопка (как тумблер «Автоматика бота»); без кнопки — просто текст */
+const withSide = (text, button) => (button
+  ? new SectionBuilder().addTextDisplayComponents(new TextDisplayBuilder().setContent(text)).setButtonAccessory(button)
+  : new TextDisplayBuilder().setContent(text));
+const addBlock = (c, part) => (part instanceof SectionBuilder ? c.addSectionComponents(part) : c.addTextDisplayComponents(part));
+
+function section(title, subtitle, body, top = null, headBtn = null) {
+  const c = new ContainerBuilder().setAccentColor(C.info);
+  addBlock(c, withSide(`**⚙️ Настройки бота**\n# ${title}\n-# ${subtitle}`, headBtn));
+  if (top) c.addSeparatorComponents(new SeparatorBuilder()).addSectionComponents(top);
   const blocks = [];
   let cur = null;
   for (const line of body) {
+    if (line?.side) { if (!cur) { cur = { head: null, lines: [] }; blocks.push(cur); } cur.btn = line.side; continue; }
     const h = /^\*\*([^*]+)\*\*$/.exec(line.trim());
     if (h || line === LINE) { cur = { head: h ? h[1] : null, lines: [] }; blocks.push(cur); continue; }
     if (!cur) { cur = { head: null, lines: [] }; blocks.push(cur); }
@@ -53,13 +63,13 @@ function section(title, subtitle, body) {
     const lines = b.lines.join('\n').trim().split('\n').filter((l, n, all) => l.trim() || all.length > 1);
     if (!b.head && !lines.join('').trim()) continue;
     c.addSeparatorComponents(new SeparatorBuilder());
-    c.addTextDisplayComponents(new TextDisplayBuilder().setContent([...(b.head ? [`## ${b.head}`] : []), ...lines.map(label)].join('\n')));
+    addBlock(c, withSide([...(b.head ? [`## ${b.head}`] : []), ...lines.map(label)].join('\n'), b.btn));
   }
   return c;
 }
 /** Кнопки и списки — внутри той же карточки, под чертой */
 const page = (container, rows) => {
-  container.addSeparatorComponents(new SeparatorBuilder());
+  if (rows.length) container.addSeparatorComponents(new SeparatorBuilder());
   for (const r of rows) container.addActionRowComponents(r);
   return { components: [container], flags: V2 };
 };
@@ -84,24 +94,33 @@ const note = (text) => (text ? ['', `> ${text}`] : []);
 function mainView(client, msg) {
   const pros = db.prepare('SELECT COUNT(*) n, SUM(senior) s FROM prosecutors').get();
   const vr = conf.vacationRoleId();
+  const on = conf.automation();
+  // тумблер — справа от описания, в самом верху сводки; на кнопке текущее состояние, нажатие переключает
+  const toggle = new SectionBuilder()
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(on
+      ? '## Автоматика бота\nСейчас **включена**\n-# Бот сам назначает жалобы, напоминает о сроках, закрывает покрашенные, передаёт жалобы при отпуске'
+      : '## Автоматика бота\nСейчас **выключена**\n-# Бот сам ничего не делает — команды и кнопки работают как обычно'))
+    .setButtonAccessory(new ButtonBuilder().setCustomId('set:automation')
+      .setLabel(on ? 'Вкл' : 'Выкл').setEmoji(on ? '🟢' : '🔴').setStyle(on ? ButtonStyle.Success : ButtonStyle.Secondary));
+  // на главной: «Открыть» справа от блоков «Жалобы», «Сотрудники», «Система»; «Доступ» и «Иерархия» — кнопками внизу
   return page(section('Общее', 'Сводка настроек', [
       '**Жалобы**',
+      side(btn('set:p:complaints', 'Открыть')),
       `Назначение: ${autoAssignText()}`,
       `Срок закрытия: ${conf.deadlineHours()} ч от подачи на форуме`,
       '',
-      '**Доступ**',
-      hasAnyRules() ? `Правил доступа: ${db.prepare('SELECT COUNT(*) n FROM access').get().n}`
-        : 'Права руководства ещё не выданы — всё могут только владелец сервера и владелец бота',
-      '',
       '**Сотрудники**',
+      side(btn('set:p:staff', 'Открыть')),
       `Прокуроров в базе: ${pros.n} (старший состав: ${pros.s ?? 0})`,
       `Роль «Отпуск»: ${vr ? `<@&${vr}>` : 'не задана'}`,
       '',
       '**Система**',
+      side(btn('set:p:system', 'Открыть')),
       `Команды: ${getSetting('commands_scope') === 'global' ? 'глобальные' : 'на этом сервере'}`,
       `Список участников сервера (Server Members Intent): ${hasIntent(client) ? 'доступен' : 'недоступен'}`,
       ...note(msg),
-    ]), [...nav('main'), row(btn('set:auto', 'Автонастройка по ролям', ButtonStyle.Primary), btn('set:faq', 'Справка'))]);
+    ], toggle, btn('set:faq', 'Справка')), [row(btn('set:p:access', 'Доступ'), btn('set:p:hierarchy', 'Иерархия')),
+      row(btn('set:auto', 'Автонастройка по ролям', ButtonStyle.Primary))]);
 }
 
 function accessView(perm = 'prosecutor', msg = '') {
@@ -145,10 +164,9 @@ function complaintsView(msg = '') {
     .setMinValues(0).setMaxValues(25);
   if (resp.length) sel.setDefaultUsers(resp.slice(0, 25));
   return page(section('Жалобы', 'Назначение и сроки', [
-      '**Назначение**',
-      autoAssignText(),
-      '',
-      '**Сроки**',
+      '**Назначение и сроки**',
+      side(btn('set:m:times', 'Изменить')),
+      `Назначение: ${autoAssignText()}`,
       `Закрыть жалобу: ${conf.deadlineHours()} ч от подачи на форуме`,
       `Дедлайн ответа: ${rem[0] ?? 24} ч от подачи`,
       `Минимум на ответ после назначения: ${conf.minRespondHours()} ч`,
@@ -158,12 +176,17 @@ function complaintsView(msg = '') {
       resp.map((u) => `<@${u}>`).join(' ') || 'не назначены',
       '',
       '**Регламент**',
+      side(btn('set:m:reg', 'Изменить')),
       `[Открыть](${reglamentUrl()})`,
       '-# По нему бот ищет возможные основания для отказа (ст. 6) и присылает их карточкой под жалобой.',
+      '',
+      '**Ходатайства**',
+      side(btn('set:m:pform', 'Изменить')),
+      `Форма: [Открыть](${petitionFormUrl()})`,
+      '-# Ходатайства приходят из того же раздела форума; по форме бот проверяет их и показывает отдельной карточкой.',
       ...note(msg),
-    ]), [
+    ], null, btn('set:poll', 'Проверить форум сейчас')), [
       ...nav('complaints'),
-      row(btn('set:m:times', 'Сроки и назначение'), btn('set:m:reg', 'Ссылка на Регламент'), btn('set:poll', 'Проверить форум сейчас')),
       row(sel),
     ]);
 }
@@ -184,6 +207,7 @@ function staffView(msg = '') {
       '-# Роль бота должна стоять выше неё.',
       '',
       '**Инструкция кураторства**',
+      side(btn('set:m:instr', 'Изменить')),
       instr ? `${instr.slice(0, 300)}${instr.length > 300 ? '…' : ''}` : 'не заполнена',
       '',
       '**Роль кураторов**',
@@ -191,18 +215,18 @@ function staffView(msg = '') {
       '-# Её упоминают в новых запросах куратора, и её участники могут сами взять запрос.',
       '',
       '**Ответственные за кураторство**',
+      side(btn('set:p:mresp', 'Изменить')),
       mentorResponsible().map((id) => `<@${id}>`).join(' ') || 'не выбраны',
       '-# Их упоминают, когда кураторство закрыто, истёк срок или куратор ушёл в отпуск.',
       '',
       '**Базы**',
+      side(btn('set:sync', 'Сверить сейчас')),
       `Прокуроров: ${pros.n} (старший состав: ${pros.s ?? 0}), судей: ${judges}`,
       ...note(msg),
     ]), [
       ...nav('staff'),
       row(roleSel),
       row(mentorSel),
-      row(btn('set:m:instr', 'Изменить инструкцию кураторства'), btn('set:p:mresp', 'Ответственные за кураторство')),
-      row(btn('set:sync', 'Сверить базы сейчас')),
     ]);
 }
 
@@ -228,18 +252,25 @@ function systemView(client, msg = '') {
   const pgName = pg ? client.guilds.cache.get(pg)?.name : null;
   return page(section('Система', 'Команды, серверы бота и форум', [
       '**Серверы бота**',
+      side(btn('set:m:guild', 'Разрешить сервер')),
       ...storedGuilds().map((id) => `• ${client.guilds.cache.get(id)?.name ?? 'бот ещё не добавлен'} (${id})`),
       '-# С других серверов бот выходит сам.',
       '',
       '**Команды бота**',
+      side(btn('set:scope', global ? 'Сделать серверными' : 'Сделать глобальными')),
       global ? 'Глобальные' : 'Серверные',
       '',
       '**Сервер Прокуратуры**',
+      side(btn('set:m:pg', 'Изменить')),
       pg ? `${pgName ?? 'бот не состоит на этом сервере'} (${pg})` : 'не задан',
       '',
       '**Форум**',
       `Раздел жалоб: ${FORUM_URL}`,
       `Проверка новых жалоб: каждые ${POLL} с`,
+      '',
+      '**Журнал**',
+      side(btn('set:logs', 'Открыть')),
+      'Кто что нажимал и что делал бот — по дням, людям и типам',
       '',
       '**Список участников сервера**',
       hasIntent(client) ? 'Доступен' : 'Недоступен — включите Server Members Intent в Developer Portal',
@@ -249,8 +280,6 @@ function systemView(client, msg = '') {
       ...note(msg),
     ]), [
       ...nav('system'),
-      row(btn('set:scope', global ? 'Сделать команды серверными' : 'Сделать команды глобальными'),
-        btn('set:m:pg', 'Сервер Прокуратуры'), btn('set:m:guild', 'Разрешить сервер'), btn('set:logs', 'Журнал')),
       ...(storedGuilds().length > 1 ? [row(new StringSelectMenuBuilder().setCustomId('set:gdel').setPlaceholder('Запретить сервер (бот выйдет)')
         .addOptions(storedGuilds().slice(0, 25).map((id) => ({ label: (client.guilds.cache.get(id)?.name ?? id).slice(0, 100), value: id, description: id }))))] : []),
       ...(forms.length ? [row(new StringSelectMenuBuilder().setCustomId('set:fdel').setPlaceholder('Отключить Google Форму')
@@ -265,11 +294,12 @@ function hierarchyView(selected = null, msg = '') {
   const sel = all.find((r) => r.id === selected) ?? null;
   const body = [
     '**Должности (выше — старше)**',
+    side(btn('set:h:add', 'Добавить должность', ButtonStyle.Primary)),
     ...all.map((r, k) => `${k + 1}. **${r.name}** → ${targetsOf(r.id).map(nameOf).join(', ') || '—'}`),
     '-# Справа — на кого должность рассматривает жалобы.',
   ];
   if (sel) {
-    body.push(`**Должность: ${sel.name}**`,
+    body.push(`**Должность: ${sel.name}**`, side(btn(`set:h:kw:${sel.id}`, 'Изменить слова')),
       `Слова: ${sel.keywords.join(', ') || '—'}`,
       `Рассматривает жалобы на: ${targetsOf(sel.id).map(nameOf).join(', ') || '—'}`,
       '-# По словам бот узнаёт должность в ролях и в жалобах.');
@@ -289,10 +319,10 @@ function hierarchyView(selected = null, msg = '') {
         .setMinValues(0).setMaxValues(others.length)
         .addOptions(others.map((r) => ({ label: `${r.name}${r.id === sel.id ? ' (своя должность)' : ''}`.slice(0, 100), value: String(r.id), default: targets.has(r.id) })))));
     }
-    rows.push(row(btn(`set:h:kw:${sel.id}`, 'Изменить слова'), btn(`set:h:up:${sel.id}`, '↑ Выше'), btn(`set:h:down:${sel.id}`, '↓ Ниже'),
+    rows.push(row(btn(`set:h:up:${sel.id}`, '↑ Выше'), btn(`set:h:down:${sel.id}`, '↓ Ниже'),
       btn(`set:h:del:${sel.id}`, 'Удалить', ButtonStyle.Danger)));
   }
-  rows.push(row(btn('set:h:add', 'Добавить должность', ButtonStyle.Primary), btn('set:h:reset', 'Сбросить к начальной')));
+  rows.push(row(btn('set:h:reset', 'Сбросить к начальной')));
   return page(section('Иерархия', 'Кто рассматривает жалобы на какие должности', body), rows);
 }
 
@@ -359,6 +389,8 @@ const MODALS = {
     input('rep', 'Повтор после просрочки, часов (0 — нет)', conf.repeatHours(), TextInputStyle.Short, 3)),
   reg: () => new ModalBuilder().setCustomId('set:s:reg').setTitle('Ссылка на Регламент').addComponents(
     input('url', 'Тема Регламента на форуме', reglamentUrl(), TextInputStyle.Short, 300)),
+  pform: () => new ModalBuilder().setCustomId('set:s:pform').setTitle('Форма подачи ходатайств').addComponents(
+    input('url', 'Тема с формой ходатайства на форуме', petitionFormUrl(), TextInputStyle.Short, 300)),
   instr: () => new ModalBuilder().setCustomId('set:s:instr').setTitle('Инструкция кураторства').addComponents(
     input('text', 'Текст инструкции', getSetting('mentor_instruction') ?? '', TextInputStyle.Paragraph, 4000, false)),
   guild: () => new ModalBuilder().setCustomId('set:s:guild').setTitle('Разрешить сервер').addComponents(
@@ -391,6 +423,10 @@ function submitModal(i, kind) {
   if (kind === 'reg') {
     const url = setReglamentUrl(v('url'));
     return ['complaints', url ? 'Ссылка на Регламент сохранена.' : 'Нужна ссылка на тему форума: https://forum.gta5rp.com/threads/…'];
+  }
+  if (kind === 'pform') {
+    const url = setPetitionFormUrl(v('url'));
+    return ['complaints', url ? 'Ссылка на форму ходатайств сохранена.' : 'Нужна ссылка на тему форума: https://forum.gta5rp.com/threads/…'];
   }
   if (kind === 'instr') {
     setSetting('mentor_instruction', v('text'));
@@ -489,6 +525,15 @@ export async function handleSettings(client, i) {
       : 'Сверить не удалось: недоступен список участников сервера.'));
   }
   if (action === 'faq') return faq(client, i);
+  if (action === 'automation') {
+    if (!can(i, 'full')) return i.reply({ content: '⛔ Включать и выключать автоматику может руководство с «Полным доступом».', ...EPH });
+    const off = conf.automation();
+    setSetting('automation_off', off ? '1' : '0');
+    // включили снова: повторные напоминания по уже просроченным — по обычному графику с этого момента, а не все разом
+    if (!off) db.prepare(`UPDATE complaints SET last_nag_ts=? WHERE status IN ('assigned','accepted') AND notified_close=1`).run(Math.floor(Date.now() / 1000));
+    console.log(`Автоматика ${off ? 'ВЫКЛЮЧЕНА' : 'включена'} — ${i.user.id}`);
+    return i.update(mainView(client, off ? 'Автоматика выключена.' : 'Автоматика включена.'));
+  }
   if (action === 'auto') {
     if (!can(i, 'full')) return i.reply({ content: '⛔ Автонастройку запускает руководство с «Полным доступом».', ...EPH });
     return autosetup(client, i);

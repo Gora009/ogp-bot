@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'disc
 import { db } from './db.js';
 import { destinations, editAll, mirrorByMessage, mirrorsOf, sendAll } from './mirror.js';
 import { C, msk, nameAndTag, nowTs, stamp } from './util.js';
+import { docName, isPetition } from './doc.js';
 
 /**
  * Канал «Просроченные дедлайны» (/setup): карточка на каждую просрочку с упоминанием ответственных за дедлайны
@@ -21,7 +22,7 @@ export const isAlertMessage = (messageId) => mirrorByMessage(messageId)?.kind ==
 
 function alertEmbed(c, kind, resolved = null) {
   const lines = [
-    `**Жалоба:** №${c.number ?? '?'}`,
+    isPetition(c) ? `**Ходатайство:** ${docName(c).replace(/^Ходатайство\s*/, '') || '—'}` : `**Жалоба:** №${c.number ?? '?'}`,
     // «ПСК | Riley Zakonov (@…)»; имени в базе нет — только упоминание, без пустых скобок
     `**Исполнитель:** ${nameAndTag(c.assignee_id)}`,
     `**Тип:** ${KIND[kind]}`,

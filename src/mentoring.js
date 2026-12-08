@@ -3,6 +3,7 @@ import {
   TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
 } from 'discord.js';
 import { db, getSetting, setSetting } from './db.js';
+import { conf } from './config.js';
 import { workChanged } from './events.js';
 import { deleteAll, destinations, mirrorsOf, editAll, pingIn, sendAll } from './mirror.js';
 import { can } from './access.js';
@@ -117,7 +118,11 @@ const ALERT = {
 /** full — подробно (кнопка «Инфо»); на закрытой карточке в канале — только кто кого курировал */
 function cardEmbed(m, full = false) {
   const open = OPEN.includes(m.status);
-  const lines = !open && !full ? [`**Куратор:** <@${m.mentor_id}>`, `**Курируемый:** <@${m.mentee_id}>`] : [
+  // закрытая карточка в канале: кто кого курировал и комментарий при закрытии (отзыв, причина отказа или отмены)
+  const lines = !open && !full ? [`**Куратор:** <@${m.mentor_id}>`, `**Курируемый:** <@${m.mentee_id}>`,
+    ...(m.result_comment ? [`**Отзыв куратора:** ${safeText(m.result_comment)}`] : []),
+    ...(m.refuse_reason ? [`**Причина отказа:** ${safeText(m.refuse_reason)}`] : []),
+    ...(m.cancel_reason ? [`**Причина отмены:** ${safeText(m.cancel_reason)}`] : [])] : [
     `**Куратор:** <@${m.mentor_id}>`,
     `**Курируемый:** <@${m.mentee_id}>`,
     open ? `**Срок:** до ${msk(m.end_by)} (<t:${m.end_by}:R>)` : `**Срок был:** ${msk(m.started_ts ?? m.created_ts)} — ${msk(m.end_by)}`,
@@ -600,6 +605,7 @@ export const curators = showActive;
  *  • куратор ушёл в отпуск — «🏖️ Куратор в отпуске» (вернулся раньше срока — пометка снимается).
  */
 export async function checkMentoring(client) {
+  if (!conf.automation()) return; // автоматика выключена в /settings
   const now = nowTs();
   for (const m of db.prepare(`SELECT * FROM mentorships WHERE status IN ('pending','active') AND reminded=0 AND end_by>? AND end_by<=?`)
     .all(now, now + 86400)) {

@@ -24,6 +24,11 @@ export const conf = {
   repeatHours: () => num('overdue_repeat_hours', 'OVERDUE_REPEAT_HOURS', 2),
   /** Роль «Отпуск» */
   vacationRoleId: () => getSetting('vacation_role_id') || cfg('VACATION_ROLE_ID'),
+  /**
+   * Автоматика бота (тумблер в /settings → Общее): автоназначение, напоминания и просрочки, автозакрытие по покраске,
+   * передача жалоб при отпуске, напоминания кураторам. Выключена — бот сам ничего не делает, команды и кнопки работают.
+   */
+  automation: () => getSetting('automation_off') !== '1',
   /** Сервер Прокуратуры (для /check_members и /invite_missing) */
   prosecutionGuildId: () => getSetting('prosecution_guild_id') || cfg('PROSECUTION_GUILD_ID'),
 };

@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { pathToFileURL } from 'node:url';
 import { getSetting, setSetting } from './db.js';
+import { petitionOf, petitionSubject } from './doc.js';
 
 const BASE = 'https://forum.gta5rp.com';
 
@@ -105,14 +106,30 @@ export async function fetchComplaintDetails(url) {
     ?? /(?:^|\n)\s*1\s*[.)][^:\n]*(?:заявител|имя|фамили|фио)[^:\n]*:\s*([^\n]*)/i.exec(text)
     ?? /(?:^|\n)\s*(?:ваш[еи]\s+)?(?:имя\s+и\s+фамилия|имя,?\s+фамилия|фио)[^:\n]{0,40}:\s*([^\n]*)/i.exec(text)
     // не по шаблону (ходатайство, обращение в свободной форме): «От Horhe Velaskes», «Я, Horhe Velaskes, …»
-    ?? /(?:^|\n)\s*От\s+([^\n]{3,80})/.exec(text)
+    ?? /(?:^|\n)\s*От\s+([^\n]{3,80})/i.exec(text)
     ?? /(?:^|[\s.])Я,\s*([^,\n]{3,60}),/.exec(text);
   return {
     violator: v ? v[1].replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim()
       // вторая подпись внутри пункта: «Имя и фамилия: Noiz DeLamonte.» → «Noiz DeLamonte.»
       .replace(/^(?:[^:]{0,40}(?:имя|фамили|фио|name|ник)[^:]{0,40}):\s*/i, '').slice(0, 400) || null : violatorFromText(text),
     applicant: a ? applicantName(a[1]) : null,
+    // ходатайство (по тексту; по названию темы — в postComplaint) и о чём оно
+    petition: petitionOf('', text),
+    subject: petitionSubject('', text),
+    addressee: addresseeOf(text),
   };
+}
+
+/**
+ * Кому адресовано (шапка до слова «ХОДАТАЙСТВО»/«ОБРАЩЕНИЕ»): строки «Прокурору Marco Royce», «Заместителю Генерального
+ * прокурора …», «на имя …», «Кому: …». «в Офис Генерального прокурора» — не человек. Имя в тексте ниже шапки не считается:
+ * там обычно тот, чьё решение оспаривают. Возвращает строки шапки (имя ищется по базе прокуроров) или null.
+ */
+export function addresseeOf(text) {
+  const headPart = String(text ?? '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').split(/\n\s*(?:ходатайство|обращение|жалоба)(?![а-яё])/i)[0].slice(0, 600);
+  const lines = headPart.split('\n').map((l) => l.trim())
+    .filter((l) => /^(?:на\s+имя|кому\s*:|прокурору|заместителю|первому|советнику|помощнику|генеральному|старшему|курирующему|згп|сгп|пзгп|гп)(?![а-яё])/i.test(l));
+  return lines.length ? lines.join('\n').slice(0, 300) : null;
 }
 
 /**

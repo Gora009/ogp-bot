@@ -3,6 +3,8 @@ import { db } from './db.js';
 import { pickAuto, reassign } from './complaints.js';
 import { closeForLeave } from './mentoring.js';
 import { C, displayNameOf, mskDate, nowTs, sendDM, stamp } from './util.js';
+import { conf } from './config.js';
+import { docName, isPetition } from './doc.js';
 
 /**
  * Работа сотрудника: открытые жалобы, кураторство, дела на рассмотрении, обязанности ответственного.
@@ -33,7 +35,7 @@ export function workLines(userId) {
   const w = workOf(userId);
   const out = [];
   if (w.complaints.length) {
-    out.push(`Жалобы: ${w.complaints.map((c) => `№${c.number ?? '?'}`).join(', ')} — ближайший срок ${mskDate(w.complaints[0].close_by)}`);
+    out.push(`Жалобы: ${w.complaints.map((c) => (isPetition(c) ? `х${docName(c).slice(1)}` : `№${c.number ?? '?'}`)).join(', ')} — ближайший срок ${mskDate(w.complaints[0].close_by)}`);
   }
   if (w.mentor.length) out.push(`Куратор у ${w.mentor.map((m) => `<@${m.mentee_id}>`).join(', ')}`);
   if (w.mentee.length) out.push(`Курируемый у ${w.mentee.map((m) => `<@${m.mentor_id}>`).join(', ')}`);
@@ -58,8 +60,9 @@ export async function handOverComplaints(client, userId) {
   for (const c of workOf(userId).complaints) {
     const to = pickAuto(c, [userId]);
     if (!to) { left.push(c.number ?? '?'); continue; }
-    await reassign(client, c, to, true).catch((e) => console.error(`передача жалобы №${c.number}: ${e.message}`));
-    moved.push({ number: c.number ?? '?', to });
+    // в отчёт — только реально переданные: сорвалось — жалоба осталась за ним
+    const ok = await reassign(client, c, to, true).then(() => true, (e) => { console.error(`передача жалобы №${c.number}: ${e.message}`); return false; });
+    if (ok) moved.push({ number: c.number ?? '?', to }); else left.push(c.number ?? '?');
   }
   return { moved, left };
 }
@@ -83,8 +86,10 @@ const onLeaveNow = () => {
  * в карточке отпуска — строка «Передано при начале отпуска».
  */
 let handing = false;
+/** Что в прошлый раз не удалось передать (сотрудник → номера): повторяем каждую минуту, но в журнал — только при изменении */
+const stuck = new Map();
 export async function handOverOnLeave(client) {
-  if (handing) return;
+  if (handing || !conf.automation()) return;
   handing = true;
   try {
     for (const uid of onLeaveNow()) {
@@ -92,7 +97,11 @@ export async function handOverOnLeave(client) {
       const r = await handOverComplaints(client, uid);
       if (!r.moved.length && !r.left.length) continue;
       const text = movedText(r);
-      console.log(`Отпуск ${uid}: передано жалоб ${r.moved.length}, не передано ${r.left.length}`);
+      const leftKey = r.left.join(',');
+      if (r.moved.length || stuck.get(uid) !== leftKey) {
+        console.log(`Отпуск ${uid}: передано жалоб ${r.moved.length}, не передано ${r.left.length}${r.left.length ? ` (некому: ${leftKey})` : ''}`);
+      }
+      if (r.left.length) stuck.set(uid, leftKey); else stuck.delete(uid);
       const n = nowTs();
       const v = db.prepare(`SELECT id FROM vacations WHERE user_id=? AND status='approved' AND start_ts<=? AND end_ts>=?`).get(uid, n, n);
       if (v && r.moved.length) {

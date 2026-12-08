@@ -9,25 +9,30 @@ const word = (w) => new RegExp(`(^| )${w}( |$)`);
 const DEPARTMENT = /офис|огп|отдел|департамент|сотрудник|состав|owner|владел/;
 
 /** Порядок важен: срабатывает первое подходящее правило (сначала самые конкретные должности) */
+// «чей-то» сотрудник, а не сам ГП: «Заместитель ГП», «Советник Генерального прокурора», «Секретарь ГП»
+const NOT_GP = /заместител|советник|помощник|старш|секретар|первы|зам |референт|стажер|ассистент|адъютант|пресс/;
 export const RULES = [
   {
+    // полный доступ — только сама должность: «Генеральный прокурор», «ГП», «ГП | Имя»; никакое «… ГП» его не даёт
     label: 'Генеральный прокурор', short: 'ГП', perms: ['full', 'senior'],
-    test: (n) => !DEPARTMENT.test(n) && ((/генеральн\S* прокурор/.test(n) && !/заместител|советник|помощник|старш/.test(n)) || word('гп').test(n)),
+    test: (n) => !DEPARTMENT.test(n) && !NOT_GP.test(n) && (/генеральн\S* прокурор/.test(n) || word('гп').test(n)),
   },
+  // только заместитель именно Генерального ПРОКУРОРА: «Заместитель Генерального Солиситора» — другая должность
   {
     label: 'Заместитель ГП', short: 'ЗГП', perms: ['approve', 'staff', 'monitor', 'assign', 'mentoring', 'senior'],
-    test: (n) => !DEPARTMENT.test(n) && (/заместител\S* генеральн/.test(n) || word('згп').test(n)),
+    test: (n) => !DEPARTMENT.test(n) && (/заместител\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('згп').test(n) || word('пзгп').test(n)),
   },
   {
     label: 'Советник ГП', short: 'СГП', perms: ['approve', 'senior', 'mentoring'], // переназначать жалобы — от ЗГП
-    test: (n) => !DEPARTMENT.test(n) && (/советник\S* генеральн/.test(n) || word('сгп').test(n)),
+    test: (n) => !DEPARTMENT.test(n) && (/советник\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('сгп').test(n)),
   },
   { label: 'Помощник прокурора', short: 'Помощник прокурора', perms: ['prosecutor', 'case_register'], test: (n) => /помощник\S* прокурор/.test(n) },
   { label: 'Прокурор', short: 'Прокурор', perms: ['prosecutor', 'case_register'], test: (n) => /прокурор/.test(n) && !DEPARTMENT.test(n) },
   { label: 'Судья', short: 'Судья', perms: ['judge'], test: (n) => /(^| )судь/.test(n) },
 ];
 
-export const isVacationRole = (n) => n === 'отпуск' || n === 'в отпуске' || /^отпуск /.test(n);
+// «Отпуск», «В отпуске», «Отпуск до 12.12», «Прокурор в отпуске» — отдельным словом (не «отпускной»)
+export const isVacationRole = (n) => /(^| )отпуск( |$)|(^| )в отпуске( |$)/.test(n);
 
 /** Должность по названию роли (или null) */
 export const ruleFor = (roleName) => RULES.find((r) => r.test(norm(roleName))) ?? null;

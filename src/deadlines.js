@@ -1,11 +1,12 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import { db } from './db.js';
 import { fetchThreadState, fetchThreads } from './forum.js';
-import { assign, closeFromForum, linkAssignDM, pickAuto, refreshMessage, syncThread } from './complaints.js';
+import { assign, closeFromForum, linkAssignDM, pickAuto, refreshMessage, retryDetails, syncThread } from './complaints.js';
 import { postAlert } from './alerts.js';
 import { messageUrl } from './mirror.js';
 import { C, msk, nowTs, sendDM, stamp } from './util.js';
 import { conf } from './config.js';
+import { docName, isPetition, words } from './doc.js';
 
 const OPEN_SQL = `SELECT * FROM complaints WHERE status IN ('assigned','accepted') AND assignee_id IS NOT NULL AND close_by IS NOT NULL`;
 const FORUM_SYNC_MS = 3 * 60_000; // состояние тем на форуме (ответы, закрытие) — раз в 3 минуты
@@ -46,8 +47,8 @@ const dmRows = (client, c) => [new ActionRowBuilder().addComponents(
 
 /** Повтор после просрочки — тоже напоминание, в том же виде, что и первые два */
 const nagEmbed = (c, now) =>
-  new EmbedBuilder().setColor(C.warn).setTitle('⏰ Напоминание о жалобе')
-    .setDescription(`Жалоба **№${c.number ?? '?'}** ещё не закрыта в боте.
+  new EmbedBuilder().setColor(C.warn).setTitle(`⏰ Напоминание о ${isPetition(c) ? 'ходатайстве' : 'жалобе'}`)
+    .setDescription(`**${docName(c)}** ещё не ${words(c).closed} в боте.
 
 ` +
       `Срок закрытия истёк **${left(now - c.close_by)}** назад — ${msk(c.close_by)} MSK.
@@ -59,15 +60,15 @@ const nagEmbed = (c, now) =>
 
 /** ЛС о просрочке — как в оригинале */
 const OVERDUE_TEXT = {
-  respond: ['Просрочен дедлайн ответа!', (n) => `Вы не ответили на жалобу **№${n}** в установленный срок.`,
-    'Пожалуйста, срочно займитесь этой жалобой!'],
-  close: ['Просрочен дедлайн закрытия!', (n) => `Жалоба **№${n}** не закрыта в установленный срок.`,
+  respond: ['Просрочен дедлайн ответа!', (c) => `Вы не ответили на ${isPetition(c) ? 'ходатайство' : 'жалобу'} **${isPetition(c) ? docName(c) : `№${c.number ?? '?'}`}** в установленный срок.`,
+    'Пожалуйста, срочно займитесь этим!'],
+  close: ['Просрочен дедлайн закрытия!', (c) => `**${docName(c)}** не ${words(c).closed} в установленный срок.`,
     'Пожалуйста, завершите работу по жалобе как можно скорее!'],
 };
 const overdueEmbed = (c, kind) => {
   const [title, line, ask] = OVERDUE_TEXT[kind];
   return new EmbedBuilder().setColor(C.danger).setTitle(`⚠️ ${title}`)
-    .setDescription(`${line(c.number ?? '?')}
+    .setDescription(`${line(c)}
 
 ${ask}`)
     .setFooter({ text: stamp() });
@@ -156,6 +157,8 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
     await syncForum(client, forumUrl, res);
   }
 
+  // автоматика выключена (/settings): состояние форума записываем, но сами ничего не шлём и не закрываем
+  if (!conf.automation()) return res;
   const now = nowTs();
   const open = db.prepare(OPEN_SQL).all();
   for (const f of open) {
@@ -192,6 +195,8 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
     }
 
     // 3) пока не закрыта — повторяем исполнителю каждые NAG_HOURS часов
+    // тема удалена с форума — закрыть по ответу нечего: напоминания каждые N часов не шлём (жалоба в канале просрочек)
+    if (f.forum_gone) continue;
     const nag = conf.repeatHours();
     if (nag > 0 && now - (f.last_nag_ts ?? 0) >= nag * 3600) {
       db.prepare('UPDATE complaints SET last_nag_ts=? WHERE thread_id=?').run(now, f.thread_id);
@@ -208,13 +213,16 @@ export async function checkDeadlines(client, forumUrl, { force = false } = {}) {
 let assigning = false;
 export async function autoAssign(client) {
   const sec = conf.autoAssignSec();
-  if (sec < 0 || assigning) return 0; // при 0 подхватывает жалобы, которым сразу никто не подошёл
+  if (sec < 0 || assigning || !conf.automation()) return 0; // при 0 подхватывает жалобы, которым сразу никто не подошёл
   assigning = true;
   let n = 0;
   try {
     const stale = db.prepare(`SELECT * FROM complaints WHERE status='new' AND assignee_id IS NULL AND posted_ts<=?`)
       .all(nowTs() - sec);
-    for (const c of stale) {
+    for (const s of stale) {
+      // сведения о нарушителе ещё не получены — сначала они (на руководство жалобу получают не все), ждём до 30 мин
+      const c = await retryDetails(client, s);
+      if (!c || c.assignee_id || c.status !== 'new') continue;
       const uid = pickAuto(c);
       if (!uid) continue; // для этой жалобы подходящих нет (например, нет старшего состава)
       await refreshMessage(client, assign(client, c, uid, true));

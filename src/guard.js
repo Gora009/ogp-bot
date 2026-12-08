@@ -33,3 +33,12 @@ export async function leaveIfForeign(guild) {
 export const storedGuilds = () => stored();
 export const allowGuild = (id) => setSetting(KEY, [...new Set([...stored(), id])].join(','));
 export const disallowGuild = (id) => setSetting(KEY, stored().filter((x) => x !== id).join(','));
+
+/**
+ * Основной сервер ОГП — первый из разрешённых (там бот стоял с самого начала). Права и должность по НАЗВАНИЮ роли
+ * («Генеральный прокурор», «Прокурор», «Отпуск») бот берёт только с него: на другом сервере любой, кто может
+ * создавать роли, назвал бы роль «Генеральный прокурор» и получил бы полный доступ. Роли, выданные в /settings
+ * по id, работают на любом разрешённом сервере.
+ */
+export const mainGuildId = () => stored()[0] ?? null;
+export const isMainGuild = (guildId) => !guildId || !mainGuildId() || guildId === mainGuildId();

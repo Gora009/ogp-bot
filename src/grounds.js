@@ -17,6 +17,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS complaint_grounds (
 
 export const DEFAULT_REGLAMENT = 'https://forum.gta5rp.com/threads/reglament-podachi-i-poryadka-rassmotreniya-obrashchenii-v-ofis-general-nogo-prokurora-grazhdan-shtata-san-andreas.3426446/';
 export const reglamentUrl = () => getSetting('reglament_url') || DEFAULT_REGLAMENT;
+/** Форма подачи ходатайств (тема на форуме) — по ней проверяется ходатайство; меняется в /settings → Жалобы */
+export const DEFAULT_PETITION_FORM = 'https://forum.gta5rp.com/threads/forma-podachi-khodataistv-v-ofis-general-nogo-prokurora.3420436/';
+export const petitionFormUrl = () => getSetting('petition_form_url') || DEFAULT_PETITION_FORM;
+export function setPetitionFormUrl(raw) {
+  const url = forumThreadUrl(raw);
+  if (url) setSetting('petition_form_url', url);
+  return url;
+}
 export function setReglamentUrl(raw) {
   const url = forumThreadUrl(raw);
   if (!url) return null;
@@ -109,14 +117,16 @@ const hasPassportCopy = (text, images) => !!images || /(ксерокоп|пас�
 const hasContact = (v) => /@/.test(v) || /\b(?!https?\b|www\b)[A-Za-z][A-Za-z0-9._-]{2,}/.test(
   v.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/gi, ' ').replace(/e-?mail|discord/gi, ' '));
 
-export function formIssues(title, text, format, images = 0) {
+/** petition: true/false — ходатайство или жалоба (известно по карточке); null — определить по тексту */
+export function formIssues(title, text, format, images = 0, petition = null) {
   const out = [];
   // невидимые символы U+200B–U+200D, U+2060, U+FEFF (пробел нулевой ширины перед «1.») мешали узнать пункт
-  text = text.replace(/[​-‍⁠﻿]/g, '');
-  const petition = /ходатайств/i.test(text.slice(0, 600)) && !/нарушител/i.test(text);
+  text = text.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+  if (petition === null) petition = /ходатайств/i.test(text.slice(0, 600)) && !/нарушител/i.test(text);
   if (petition) {
-    // форма ходатайства (закреплена в разделе): «От …», «Я, …», ксерокопия паспорта, контакты, подпись
-    if (!/(^|\n)\s*От\s+\S/.test(text)) out.push('нет строки «От …» с именем заявителя');
+    // форма ходатайства (/settings → Жалобы → Ходатайства): «От …», ксерокопия паспорта, контакты, подпись.
+    // «от Gveedon Manhattano» со строчной — тоже строка «От»
+    if (!/(^|\n)\s*от\s+\S/i.test(text)) out.push('нет строки «От …» с именем заявителя');
     if (!images && !/ксерокопи[^\n]*\n?[^\n]*https?:\/\//i.test(text)) out.push('нет ссылки на ксерокопию паспорта');
     if (!/@/.test(text) && !/(почт|e-?mail|контакт)[^\n]*:[^\n]*[A-Za-z]{3,}/i.test(text)) out.push('нет адреса электронной почты');
     if (!/подпись\s*:\s*[^\s_*]/i.test(text)) out.push('нет подписи');
@@ -238,7 +248,7 @@ async function aiIssues(title, text) {
 /** Возможные основания: { a: [...], b: [...], ... } — пустые не включаются */
 export async function checkGrounds(c, preloaded = null) {
   const doc = preloaded ?? await fetchPostDoc(c.url);
-  const found = { a: formIssues(doc.title || c.title, doc.text, doc.format, doc.images), v: repeatIssues(c), d: swearIssues(doc.text) };
+  const found = { a: formIssues(doc.title || c.title, doc.text, doc.format, doc.images, kindOf(c)), v: repeatIssues(c), d: swearIssues(doc.text) };
   let ai = false;
   try {
     const r = await aiIssues(doc.title || c.title, doc.text);
@@ -256,11 +266,17 @@ export async function checkGrounds(c, preloaded = null) {
 /** Сколько невидимых символов добавить в подпись, чтобы карточка была во всю ширину */
 const WIDE = 33;
 
+/** Ходатайство или жалоба по карточке; null — старая запись без отметки (определяется по тексту) */
+const kindOf = (c) => (c?.kind ? c.kind === 'petition' : null);
+
 export function groundsEmbed(c, found, ai) {
+  const pet = c?.kind === 'petition';
+  // у ходатайства п. «а» — не по форме ходатайства, ссылка — на форму подачи ходатайств
   const lines = ['a', 'b', 'v', 'g', 'd'].filter((k) => found[k]).map((k) =>
-    `**п. «${LETTER[k]}» — ${GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`);
+    `**п. «${LETTER[k]}» — ${pet && k === 'a' ? 'не по форме ходатайства' : GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`);
+  const ref = pet ? `[Форма подачи ходатайств](${petitionFormUrl()}) · [Ст. 6 ч. 1 Регламента](${reglamentUrl()})` : `[Ст. 6 ч. 1 Регламента](${reglamentUrl()})`;
   return new EmbedBuilder().setColor(C.warn).setTitle('⚠️ Возможные основания для отказа')
-    .setDescription(`[Ст. 6 ч. 1 Регламента](${reglamentUrl()})\n\n${lines.join('\n\n')}`.slice(0, 3800) +
+    .setDescription(`${ref}\n\n${lines.join('\n\n')}`.slice(0, 3800) +
       '\n\n-# Подсказка бота — решение принимает исполнитель.')
     // невидимые символы (U+2800) в подписи растягивают карточку до ширины карточки жалобы над ней
     .setFooter({ text: `${stamp()}${'⠀'.repeat(WIDE)}` });
@@ -317,7 +333,7 @@ export async function recheckForm(c) {
   const doc = await fetchPostDoc(c.url);
   const found = JSON.parse(r.found);
   const before = JSON.stringify(found.a ?? []);
-  const a = formIssues(doc.title || c.title, doc.text, doc.format, doc.images);
+  const a = formIssues(doc.title || c.title, doc.text, doc.format, doc.images, kindOf(c));
   if (a.length) found.a = a; else delete found.a;
   if (JSON.stringify(found.a ?? []) === before) return false;
   db.prepare('UPDATE complaint_grounds SET found=? WHERE thread_id=?').run(JSON.stringify(found), c.thread_id);

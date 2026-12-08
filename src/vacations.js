@@ -323,8 +323,12 @@ export async function cancelVacation(client, i) {
 }
 
 /* ---------- роль «Отпуск»: выдаётся в день начала, снимается по окончании ---------- */
+// кому роль «Отпуск» выдал сам бот (по одобренному отпуску): её он и снимает, когда отпуска больше нет —
+// даже если бот был выключен в день окончания. Выданную вручную не трогает.
+db.exec('CREATE TABLE IF NOT EXISTS vacation_role_given (user_id TEXT PRIMARY KEY)');
 let membersLoaded = false;
 export async function syncVacationRole(client) {
+  if (!conf.automation()) return; // автоматика выключена в /settings — роль бот сам не выдаёт и не снимает
   const roleId = conf.vacationRoleId(); // /settings или .env
   // без Server Members Intent список участников не получить (запрос завис бы на ~2 минуты)
   if (!roleId || !client.options.intents.has(GatewayIntentBits.GuildMembers)) return;
@@ -335,16 +339,22 @@ export async function syncVacationRole(client) {
   const n = nowTs();
   const active = new Set(db.prepare(`SELECT DISTINCT user_id FROM vacations WHERE status='approved' AND start_ts<=? AND end_ts>=?`)
     .all(n, n).map((r) => r.user_id));
+  const given = db.prepare('INSERT OR IGNORE INTO vacation_role_given(user_id) VALUES(?)');
   for (const uid of active) {
     const m = guild.members.cache.get(uid);
-    if (m && !m.roles.cache.has(roleId)) await m.roles.add(roleId, 'Начался отпуск').catch(() => {});
+    if (!m) continue;
+    // роль на время отпуска через бота — под управлением бота (снимет по окончании), даже если её успели выдать вручную
+    if (!m.roles.cache.has(roleId)) { if (await m.roles.add(roleId, 'Начался отпуск').then(() => true, () => false)) given.run(uid); } else given.run(uid);
   }
-  // снимаем только у тех, чей отпуск через бота закончился или отменён за последние 2 дня: роль «Отпуск», выданную вручную, не трогаем
+  // снимаем у тех, кому её выдал бот, а отпуска через бота сейчас нет (закончился, отменён) — когда бы это ни было.
+  // Плюс по-старому: отпуск через бота закончился или отменён за последние 2 дня (роль выдана до появления этой отметки)
+  const mine = new Set(db.prepare('SELECT user_id FROM vacation_role_given').all().map((r) => r.user_id));
   const known = new Set(db.prepare(`SELECT DISTINCT user_id FROM vacations WHERE (status='approved' AND end_ts BETWEEN ? AND ?)
                                     OR (status='cancelled' AND cancelled_ts>=?)`).all(n - 2 * 86400, n, n - 2 * 86400).map((r) => r.user_id));
   for (const m of role.members.values()) {
-    if (known.has(m.id) && !active.has(m.id)) await m.roles.remove(roleId, 'Отпуск закончился').catch(() => {});
+    if ((mine.has(m.id) || known.has(m.id)) && !active.has(m.id)) await m.roles.remove(roleId, 'Отпуск закончился').catch(() => {});
   }
+  for (const uid of mine) if (!active.has(uid)) db.prepare('DELETE FROM vacation_role_given WHERE user_id=?').run(uid);
 }
 
 // жалобы переданы при начале отпуска — в карточке одобренного отпуска строка «Жалобы переданы…»
