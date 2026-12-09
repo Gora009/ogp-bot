@@ -3,7 +3,7 @@ import { cfg } from './util.js';
 import { isVacationRole, namePerms, norm, positionOf } from './roles.js';
 import { rankOfMember } from './hierarchy.js';
 import { conf } from './config.js';
-import { isMainGuild } from './guard.js';
+import { isMainGuild, mainGuildId } from './guard.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS access (
   target_id TEXT NOT NULL, kind TEXT NOT NULL, perm TEXT NOT NULL, PRIMARY KEY (target_id, perm))`);
@@ -25,9 +25,6 @@ export const PERMS = {
   ai: ['Разбор документов (ИИ)', '/analyze и «Краткое содержание». Пока не выдано — доступно всем сотрудникам и судьям'],
   mentoring_text: ['Текст инструкции кураторства', 'Текст кнопки «Инструкция»'],
 };
-
-/** Права управления: только они выводят бота из режима первичной настройки (панельные права — нет). */
-const MANAGEMENT = ['full', 'setup', 'staff', 'monitor', 'approve'];
 
 /** Какое право нужно для команды. Команд, которых здесь нет, могут пользоваться все. */
 export const COMMAND_PERMS = {
@@ -95,16 +92,32 @@ export const nameRoleIds = (perm) => allRoles().filter((r) => namePerms(r.name).
 
 /** Есть ли у кого-нибудь это право (роль по названию или выданное в /settings) */
 export const hasRulesFor = (perm) => rules(perm).length > 0 || roleIdsWith(perm).length > 0;
-/** Права руководства есть хоть у кого-то — иначе всё могут только владелец сервера и бота */
-export const hasAnyRules = () => MANAGEMENT.some((p) => hasRulesFor(p));
+
+/** Основной сервер ОГП (объект Discord); null — бот ещё ни на одном сервере */
+export const mainGuild = () => clientRef?.guilds.cache.get(mainGuildId()) ?? null;
+/** Владелец основного сервера ОГП — всегда полный доступ. Владелец второго сервера — нет: там свой хозяин */
+export const isMainOwner = (userId) => !!userId && (mainGuild()?.ownerId === userId);
 
 /**
  * Может ли пользователь interaction i выполнять действия уровня perm.
- * Владелец сервера и владелец бота — всегда (без доступа остаться нельзя).
+ * Владелец основного сервера и владелец бота — всегда (без доступа остаться нельзя).
+ * Права — с ролей человека на ВСЕХ серверах бота: ГП с основного сервера остаётся ГП и на втором.
  */
 export function can(i, perm) {
-  if (i.guild?.ownerId === i.user.id || trustedUsers.has(i.user.id)) return true;
-  return memberHas(i.member, perm) || memberHas(i.member, 'full');
+  if (isMainOwner(i.user.id) || trustedUsers.has(i.user.id)) return true;
+  // основного сервера ещё нет (чистая установка) — владелец текущего сервера
+  if (!mainGuild() && i.guild?.ownerId === i.user.id) return true;
+  return everywhere(i.member).some((m) => memberHas(m, perm) || memberHas(m, 'full'));
+}
+
+/**
+ * Участник основного сервера ОГП — для команд и кнопок в ЛС с ботом: права и должность в ЛС берутся по его ролям там.
+ * null — человека на сервере ОГП нет (или сервер недоступен).
+ */
+export async function dmMember(client, userId) {
+  const g = client.guilds.cache.get(mainGuildId());
+  if (!g) return null;
+  return g.members.cache.get(userId) ?? await g.members.fetch(userId).catch(() => null);
 }
 
 /**
@@ -169,6 +182,10 @@ export function everywhere(member) {
     .map((g) => g.members.cache.get(id)).filter(Boolean) : [];
   return [member, ...others].filter((m) => m?.roles?.cache);
 }
+/** Ранг иерархии человека — с основного сервера, даже если он нажал кнопку на втором (там ранг не считается) */
+export const rankAnywhere = (member) => everywhere(member).map(rankOfMember).find(Boolean) ?? null;
+/** Должность по названиям ролей основного сервера — для того же человека на любом сервере */
+export const positionAnywhere = (member) => everywhere(member).filter((m) => isMainGuild(m.guild?.id)).map(positionOf).find(Boolean) ?? null;
 /** Сведения для базы прокуроров по всем серверам; null — ни на одном сервере он не прокурор и без должности */
 export function prosecutorFacts(members) {
   const list = members.filter((m) => m && !m.user?.bot);

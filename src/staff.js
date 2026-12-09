@@ -2,6 +2,7 @@ import { EmbedBuilder } from 'discord.js';
 import { db } from './db.js';
 import { C, EPH, displayNameOf, mskDate, nameAndTag, nowTs, safeText, stamp } from './util.js';
 import { messageUrl } from './mirror.js';
+import { mainGuild } from './access.js';
 
 /* ---------- /distribution — выключить / включить распределение жалоб сотруднику ---------- */
 export async function distribution(client, i) {
@@ -39,7 +40,7 @@ export async function profile(client, i) {
   const u = i.options.getUser('user');
   const id = u.id;
   const n = nowTs();
-  const member = await i.guild.members.fetch(id).catch(() => null);
+  const member = await (mainGuild() ?? i.guild).members.fetch(id).catch(() => null); // ник и роли — с основного сервера
   const p = db.prepare('SELECT * FROM prosecutors WHERE user_id=?').get(id);
   const name = member?.displayName ?? displayNameOf(id) ?? u.username;
 

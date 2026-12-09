@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { ApplicationCommandOptionType as O, EmbedBuilder } from 'discord.js';
-import { can, hasRulesFor, memberHas, trustedUsers } from './access.js';
+import { can, hasRulesFor, isMainOwner, memberHas, trustedUsers } from './access.js';
 import { C, EPH, nowTs, safeText, stamp } from './util.js';
 import { db } from './db.js';
 import { fetchPost, forumThreadUrl } from './forum.js';
@@ -20,7 +20,7 @@ import { fetchPost, forumThreadUrl } from './forum.js';
 
 /**
  * Для каждого типа — свой вид ответа (hint уходит в ИИ). Заголовки разделов — строки «Название:»,
- * поля — «Поле: значение»; в Discord они выделяются жирным (см. formatResult).
+ * поля — «Поле: значение»; в Discord они выделяются жирным (см. formatLines).
  */
 export const TYPES = {
   case: {
@@ -767,11 +767,7 @@ export async function analyzeText(text, type, userId = null, { paid = true } = {
   try { return await job; } finally { inFlight.delete(key); }
 }
 
-/** «Суть:» и «Требования:» — жирным; остальной текст экранируется */
-export function formatResult(text) {
-  return formatLines(text).join('\n');
-}
-/** Строки готового ответа (без ограничения длины — на страницы делит resultEmbeds) */
+/** Строки готового ответа: «Суть:» и «Требования:» — жирным, остальной текст экранируется (на страницы делит resultEmbeds) */
 function formatLines(text) {
   const lines = [];
   // «Суть: текст» в одну строку → заголовок отдельно, текст ниже
@@ -851,8 +847,8 @@ const aiPerms = () => (hasRulesFor('ai') ? ['ai', 'full'] : STAFF);
 export async function mayUseAI(client, i) {
   if (i.inGuild()) return aiPerms().some((p) => can(i, p));
   if (trustedUsers.has(i.user.id)) return true;
+  if (isMainOwner(i.user.id)) return true;
   for (const g of client.guilds.cache.values()) {
-    if (g.ownerId === i.user.id) return true;
     const m = await g.members.fetch(i.user.id).catch(() => null);
     if (m && aiPerms().some((p) => memberHas(m, p))) return true;
   }

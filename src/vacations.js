@@ -7,10 +7,10 @@ import { onWorkChange } from './events.js';
 import {
   C, COLOR, EPH, fetchMembers, fitLines, isProsecutor, mskDate, nowTs, parseDate, safeText, sendDM, stamp,
 } from './util.js';
-import { can, isLeader, roleIdsWith } from './access.js';
+import { can, isLeader, rankAnywhere, roleIdsWith } from './access.js';
 import { destinations, editAll, mirrorsOf, pingIn, sendAll } from './mirror.js';
 import { conf } from './config.js';
-import { rankById, rankOfMember } from './hierarchy.js';
+import { rankById } from './hierarchy.js';
 import { setHandoverHook, workBlock, workLines } from './workload.js';
 
 export const VAC_STATUS = { pending: '⏳ На рассмотрении', approved: '✅ Одобрен', rejected: '❌ Отклонён', cancelled: '🚫 Отменён' };
@@ -200,7 +200,7 @@ function workConfirm(v, move) {
 /** Место должности: 1 — ГП, 2 — Первый ЗГП…; без должности — самое низкое */
 const placeOf = (rankId) => rankById(rankId)?.sort ?? Infinity;
 const placeOfUser = (userId) => placeOf(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(userId)?.rank_id);
-const placeOfMember = (i) => placeOf(rankOfMember(i.member)?.id ?? db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(i.user.id)?.rank_id);
+const placeOfMember = (i) => placeOf(rankAnywhere(i.member)?.id ?? db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(i.user.id)?.rank_id);
 const nameOfPlace = (userId) => rankById(db.prepare('SELECT rank_id FROM prosecutors WHERE user_id=?').get(userId)?.rank_id)?.name;
 
 /** Рассмотреть заявку (одобрить / отклонить) — только старше сотрудника по должности; ГП — любую */

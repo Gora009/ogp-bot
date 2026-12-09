@@ -3,45 +3,70 @@
  * «Заместитель Генерального Прокурора» — права ЗГП и т.д. Настраивать ничего не нужно; в /settings → Доступ
  * можно добавить права другим ролям или, наоборот, снять право с роли (тогда название роли его не даёт).
  */
-export const norm = (s) => String(s).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// латинские буквы, похожие на русские («Cолиситор» с латинской C, «OГП»): в словах, где есть русские буквы, — русские
+const LOOKALIKE = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' };
+const fixLookalikes = (w) => (/[а-я]/.test(w) ? w.replace(/[abcehkmoptxy]/g, (ch) => LOOKALIKE[ch]) : w);
+export const norm = (s) => String(s).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  .split(' ').map(fixLookalikes).join(' ');
+// сокращения в названиях ролей: «Зам. ГП», «Пом. прокурора», «Ген. прокурор», «Гл. …»
+const SHORT = { зам: 'заместитель', замгп: 'заместитель гп', пом: 'помощник', ген: 'генеральный', гл: 'главный', прок: 'прокурор' };
+/** Название роли для правил: norm + полные слова вместо сокращений */
+export const roleNorm = (s) => norm(s).split(' ').map((w) => SHORT[w] ?? w).join(' ');
 const word = (w) => new RegExp(`(^| )${w}( |$)`);
 // роли-«отделы» вроде «Офис Генерального прокурора» или «Сотрудник ОГП» — не должность, высокие права им не даём
 const DEPARTMENT = /офис|огп|отдел|департамент|сотрудник|состав|owner|владел/;
+// «media ЗГП», «Медиа ГП», «Пресс-секретарь ГП» — не руководство ОГП
+const MEDIA = /(^| )(media|медиа|пресс|smm)/;
+const notBoss = (n) => DEPARTMENT.test(n) || MEDIA.test(n);
 
 /** Порядок важен: срабатывает первое подходящее правило (сначала самые конкретные должности) */
 // «чей-то» сотрудник, а не сам ГП: «Заместитель ГП», «Советник Генерального прокурора», «Секретарь ГП»
 const NOT_GP = /заместител|советник|помощник|старш|секретар|первы|зам |референт|стажер|ассистент|адъютант|пресс/;
+const ZGP_PERMS = ['approve', 'staff', 'monitor', 'assign', 'mentoring', 'senior'];
 export const RULES = [
   {
     // полный доступ — только сама должность: «Генеральный прокурор», «ГП», «ГП | Имя»; никакое «… ГП» его не даёт
     label: 'Генеральный прокурор', short: 'ГП', perms: ['full', 'senior'],
-    test: (n) => !DEPARTMENT.test(n) && !NOT_GP.test(n) && (/генеральн\S* прокурор/.test(n) || word('гп').test(n)),
+    test: (n) => !notBoss(n) && !NOT_GP.test(n) && (/генеральн\S* прокурор/.test(n) || word('гп').test(n)),
+  },
+  {
+    label: 'Первый заместитель ГП', short: 'ПЗГП', perms: ZGP_PERMS,
+    test: (n) => !notBoss(n) && (/перв\S* заместител\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('пзгп').test(n)),
   },
   // только заместитель именно Генерального ПРОКУРОРА: «Заместитель Генерального Солиситора» — другая должность
   {
-    label: 'Заместитель ГП', short: 'ЗГП', perms: ['approve', 'staff', 'monitor', 'assign', 'mentoring', 'senior'],
-    test: (n) => !DEPARTMENT.test(n) && (/заместител\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('згп').test(n) || word('пзгп').test(n)),
+    label: 'Заместитель ГП', short: 'ЗГП', perms: ZGP_PERMS,
+    test: (n) => !notBoss(n) && (/заместител\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('згп').test(n)),
   },
   {
     label: 'Советник ГП', short: 'СГП', perms: ['approve', 'senior', 'mentoring'], // переназначать жалобы — от ЗГП
-    test: (n) => !DEPARTMENT.test(n) && (/советник\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('сгп').test(n)),
+    test: (n) => !notBoss(n) && (/советник\S* (генеральн\S* прокурор|гп( |$))/.test(n) || word('сгп').test(n)),
+  },
+  // «Курирующий прокурор» — прокурор и куратор новичков
+  {
+    label: 'Курирующий прокурор', short: 'Прокурор', perms: ['prosecutor', 'case_register', 'mentoring'],
+    test: (n) => /курирующ\S* прокурор/.test(n) && !/помощник/.test(n) && !DEPARTMENT.test(n),
   },
   { label: 'Помощник прокурора', short: 'Помощник прокурора', perms: ['prosecutor', 'case_register'], test: (n) => /помощник\S* прокурор/.test(n) },
   { label: 'Прокурор', short: 'Прокурор', perms: ['prosecutor', 'case_register'], test: (n) => /прокурор/.test(n) && !DEPARTMENT.test(n) },
-  { label: 'Судья', short: 'Судья', perms: ['judge'], test: (n) => /(^| )судь/.test(n) },
+  // «Судья», «ПВС», «Председатель Верховного суда»
+  {
+    label: 'Судья', short: 'Судья', perms: ['judge'],
+    test: (n) => /(^| )судь/.test(n) || word('пвс').test(n) || /председател\S* (\S+ )?суд/.test(n),
+  },
 ];
 
 // «Отпуск», «В отпуске», «Отпуск до 12.12», «Прокурор в отпуске» — отдельным словом (не «отпускной»)
 export const isVacationRole = (n) => /(^| )отпуск( |$)|(^| )в отпуске( |$)/.test(n);
 
 /** Должность по названию роли (или null) */
-export const ruleFor = (roleName) => RULES.find((r) => r.test(norm(roleName))) ?? null;
+export const ruleFor = (roleName) => RULES.find((r) => r.test(roleNorm(roleName))) ?? null;
 /**
- * Должность участника по его ролям — самая высокая из известных (ГП → ЗГП → СГП → Помощник → Прокурор → Судья).
+ * Должность участника по его ролям — самая высокая из известных (ГП → ПЗГП → ЗГП → СГП → Прокурор → Судья).
  * У советника с ролью «Прокурор» будет «Советник ГП», а не ЗГП. null — ни одна роль не похожа на должность.
  */
 export const positionOf = (member) => {
-  const names = [...(member?.roles?.cache?.values?.() ?? [])].map((r) => norm(r.name));
+  const names = [...(member?.roles?.cache?.values?.() ?? [])].map((r) => roleNorm(r.name));
   // коротко, как принято в ОГП: ГП, ЗГП, СГП, Прокурор…
   return RULES.find((rule) => names.some((n) => rule.test(n)))?.short ?? null;
 };

@@ -2,10 +2,10 @@ import 'dotenv/config';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Client, GatewayIntentBits, MessageFlags, MessageFlagsBitField, Options } from 'discord.js';
 import {
-  COMMAND_PERMS, altPermOf, can, denyText, setAccessChangeHook, setAccessClient, syncProsecutorRecord, trustedUsers,
+  COMMAND_PERMS, altPermOf, can, denyText, dmMember, everywhere, setAccessChangeHook, setAccessClient, syncProsecutorRecord, trustedUsers,
 } from './access.js';
 import { installPeopleSync, scheduleSync, syncPeople } from './people.js';
-import { initAllowedGuilds, isAllowedGuild, leaveIfForeign } from './guard.js';
+import { initAllowedGuilds, isAllowedGuild, isMainGuild, leaveIfForeign } from './guard.js';
 import { backupDb } from './db.js';
 import { backfillApplicants, classifyStored, fillMissingNumbers, handleComponent, healClosedCards, poll, recheckOpenComplaints, recomputeTargets, refreshOpenCards } from './complaints.js';
 import { autoAssign, checkDeadlines } from './deadlines.js';
@@ -27,6 +27,7 @@ import { acquireLock } from './lock.js';
 import { installLog, logAction } from './log.js';
 import { handleLogs, openLogs, parseDay } from './logview.js';
 import { analyze } from './analyze.js';
+import { DM_COMMANDS } from './commands.js';
 import { distribution, profile } from './staff.js';
 
 const { DISCORD_TOKEN } = process.env;
@@ -167,10 +168,17 @@ function autoDefer(i) {
 }
 
 async function route(client, i) {
-  // в ЛС бот команды не принимает, кроме /analyze (кнопки в ЛС, например «Инструкция» куратору, работают)
-  if (!i.inGuild() && i.isChatInputCommand() && i.commandName === 'analyze') return analyze(client, i);
-  if (!i.inGuild() && (i.isChatInputCommand() || i.isAutocomplete())) {
-    return i.isRepliable() ? i.reply({ content: 'Команды бота работают только на сервере.', ...EPH }) : undefined;
+  // ЛС с ботом: /analyze (свои права — mayUseAI) и команды из DM_COMMANDS — только сотрудникам с сервера ОГП;
+  // права в ЛС — по ролям человека на основном сервере (i.member подставляется оттуда, дальше всё как на сервере)
+  if (!i.inGuild()) {
+    if (i.isChatInputCommand() && i.commandName === 'analyze') return analyze(client, i);
+    const member = await dmMember(client, i.user.id);
+    if (i.isChatInputCommand() || i.isAutocomplete()) {
+      if (i.isAutocomplete()) return i.respond([]).catch(() => {});
+      if (!DM_COMMANDS.has(i.commandName)) return i.reply({ content: 'Эта команда работает только на сервере.', ...EPH });
+      if (!member) return i.reply({ content: '⛔ Команды бота в ЛС — только для сотрудников ОГП (нужно быть на сервере ОГП).', ...EPH });
+    }
+    if (member) i.member = member; // кнопки в ЛС (например, «Инструкция» куратору) работают и без этого
   }
   // чужой сервер (бот ещё не успел выйти) — ничего не делаем
   if (i.inGuild() && !isAllowedGuild(i.guildId)) {
@@ -178,7 +186,8 @@ async function route(client, i) {
   }
   // роли пользователя известны из самого взаимодействия: прокурор попадает в базу сам, флаг «старший состав» актуален
   syncProsecutorRecord(i.member);
-  rememberName(i.member);
+  // ник — с основного сервера ОГП: ник со второго сервера его не перезаписывает
+  if (isMainGuild(i.member?.guild?.id) || !everywhere(i.member).some((m) => isMainGuild(m.guild?.id))) rememberName(i.member);
 
   if (i.isAutocomplete()) return i.respond([]).catch(() => {});
   if (i.isChatInputCommand()) {

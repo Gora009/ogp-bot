@@ -10,7 +10,7 @@ import { autoAssignText, conf, setConf } from './config.js';
 import { FORUM_URL, registerCommands } from './admin.js';
 import { C, EPH } from './util.js';
 import { deleteForm, formLine, listForms } from './forms.js';
-import { allowGuild, disallowGuild, leaveIfForeign, storedGuilds } from './guard.js';
+import { allowGuild, disallowGuild, leaveIfForeign, mainGuildId, storedGuilds } from './guard.js';
 import { autosetup } from './autosetup.js';
 import { faq } from './faq.js';
 import { poll } from './complaints.js';
@@ -503,6 +503,8 @@ export async function handleSettings(client, i) {
   if (action === 'gdel') {
     const id = i.values[0];
     if (id === i.guildId) return i.reply({ content: '⛔ Нельзя запретить сервер, на котором вы сейчас находитесь.', ...EPH });
+    // основной сервер ОГП — первый в списке: права по названиям ролей, иерархия и должности берутся с него
+    if (id === mainGuildId()) return i.reply({ content: '⛔ Это основной сервер ОГП — его запретить нельзя.', ...EPH });
     disallowGuild(id);
     const g = client.guilds.cache.get(id);
     if (g) await leaveIfForeign(g);

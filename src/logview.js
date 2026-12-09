@@ -50,7 +50,6 @@ const nameOf = (id) => displayNameOf(id) ?? null;
 const complaintNo = (tid) => db.prepare('SELECT number FROM complaints WHERE thread_id=?').get(Number(tid))?.number;
 const caseNo = (uin) => db.prepare('SELECT number FROM cases WHERE uin=?').get(uin)?.number;
 const NC = (tid) => `№${complaintNo(tid) ?? '?'}`;
-const resultWord = { satisfied: 'удовлетворена', rejected: 'отклонена' };
 const feedbackStatus = { accepted: 'Принято', done: 'Сделано', rejected: 'Отклонено' };
 const caseDecision = { approved: 'одобрено', approve: 'одобрено', rework: 'на доработку', rejected: 'отклонено', reject: 'отклонено' };
 
@@ -142,7 +141,10 @@ const ACT = {
   'form:add': () => ['o', '📋 открыл подключение Google Формы', true],
   'form:addm': () => ['o', '📋 подключил Google Форму'],
   'auto:ok': () => ['o', '⚙️ применил автонастройку ролей'],
-  'auto:no': () => ['o', '↩️ отменил автонастройку', true],
+  'auto:no': () => ['o', '↩️ закрыл автонастройку', true],
+  'auto:undo': () => ['o', '↩️ отменил последнюю автонастройку ролей'],
+  'auto:pick': () => ['o', 'выбирает роль в автонастройке', true],
+  'auto:as': () => ['o', 'выбрал должность роли в автонастройке', true],
 };
 const SETTINGS = {
   automation: 'автоматика вкл/выкл', ar: 'роли права', au: 'пользователей права', h: 'иерархию', vr: 'роль «Отпуск»', mrole: 'роль кураторов', resp: 'ответственных за сроки',

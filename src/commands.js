@@ -126,7 +126,13 @@ const list = [
 ];
 
 /**
- * Все команды — только на сервере: в ЛС с ботом их нет, даже если команды сделать глобальными
- * (contexts: 0 — сервер; integration_types: 0 — бот установлен на сервер).
+ * Команды, которые работают и в ЛС с ботом: личное и поиск. Регистрируются глобально (только так команда есть в ЛС)
+ * и на сервере не дублируются. Права в ЛС — по ролям человека на основном сервере ОГП (src/index.js — route).
  */
-export const commands = list.map((c) => ({ ...c, contexts: [0], integration_types: [0] }));
+export const DM_COMMANDS = new Set(['cabinet', 'my_cases', 'vacation', 'faq', 'find_complaint', 'case', 'case_history', 'request_case']);
+/**
+ * Остальные команды — только на сервере: в ЛС их нет, даже если команды сделать глобальными
+ * (contexts: 0 — сервер, 1 — ЛС с ботом; integration_types: 0 — бот установлен на сервер).
+ */
+export const commands = list.filter((c) => !DM_COMMANDS.has(c.name)).map((c) => ({ ...c, contexts: [0], integration_types: [0] }));
+export const dmCommands = list.filter((c) => DM_COMMANDS.has(c.name)).map((c) => ({ ...c, contexts: [0, 1], integration_types: [0] }));

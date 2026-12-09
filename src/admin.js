@@ -7,12 +7,12 @@ import { caseRegisterPanelPayload, requestPanelPayload } from './cases.js';
 import { mentoringPanelPayload, refreshOpenMentorships } from './mentoring.js';
 import { feedbackPanelPayload, setupFeedback } from './feedback.js';
 import { vacationsPanelPayload } from './vacations.js';
-import { SETUP_PANELS, commands } from './commands.js';
+import { SETUP_PANELS, commands, dmCommands } from './commands.js';
 import { analyzeCommand } from './analyze.js';
 import { conf } from './config.js';
 import { alertPing } from './alerts.js';
 import { setupReply as formSetupReply } from './forms.js';
-import { PERMS, hasRulesFor, isSeniorMember, memberHas } from './access.js';
+import { PERMS, hasRulesFor, isSeniorMember, mainGuild, memberHas } from './access.js';
 import { C, COLOR, EPH, cfg, fetchMembers, fitLines, safeText, listProsecutors, msk, nowTs, sendDM, stamp } from './util.js';
 
 export const FORUM_URL = process.env.FORUM_URL || 'https://forum.gta5rp.com/forums/zhaloby-v-prokuraturu.2142/';
@@ -238,7 +238,7 @@ async function missingMembers(client, i) {
   let pg;
   try { pg = await client.guilds.fetch(gid); } catch { return { error: 'Бот не состоит на сервере Прокуратуры.' }; }
   const there = await fetchMembers(pg);
-  const all = await membersWith(i.guild, 'prosecutor');
+  const all = await membersWith(mainGuild() ?? i.guild, 'prosecutor'); // прокуроры — с основного сервера ОГП
   if (!all.length) return { error: NO_RULE('Прокурор') };
   return { pg, missing: all.filter((m) => !there.has(m.id)) };
 }
@@ -278,7 +278,8 @@ async function broadcastTargets(client, i, role) {
     if (role) return { error: `Рассылка по роли читает список участников сервера.\n${NEED_INTENT}` };
     return { ids: listProsecutors().map((p) => p.user_id), source: 'прокуроры из базы бота (Server Members Intent выключен)' };
   }
-  const members = await fetchMembers(i.guild);
+  // со второго сервера — всё равно прокуроры основного; рассылка по роли — участники сервера, где эта роль
+  const members = await fetchMembers(role ? (client.guilds.cache.get(role.guild?.id) ?? i.guild) : (mainGuild() ?? i.guild));
   if (role) {
     return { ids: members.filter((m) => !m.user.bot && m.roles.cache.has(role.id)).map((m) => m.id), source: `участники с ролью <@&${role.id}>` };
   }
@@ -420,10 +421,11 @@ export async function checkResponsible(client, i) {
   await i.deferReply(EPH);
   // ответственные — список из /settings → Жалобы; их и тегает канал просрочек
   const ids = new Set(db.prepare('SELECT user_id FROM deadline_responsible').all().map((r) => r.user_id));
-  const members = await fetchMembers(i.guild).catch(() => null);
+  const home = mainGuild() ?? i.guild; // «на сервере» — на основном сервере ОГП
+  const members = await fetchMembers(home).catch(() => null);
   const lines = [];
   for (const id of ids) {
-    const m = members?.get(id) ?? await i.guild.members.fetch(id).catch(() => null);
+    const m = members?.get(id) ?? await home.members.fetch(id).catch(() => null);
     const name = m?.displayName ?? (await client.users.fetch(id).catch(() => null))?.globalName ?? 'Неизвестный';
     lines.push(`• **${name}** (ID: \`${id}\`) — ${m ? '✅ На сервере' : '❌ Не найден на сервере'}`);
   }
@@ -493,15 +495,25 @@ export async function findComplaint(client, i) {
 }
 
 export async function complaintsStats(client, i) {
-  const r = db.prepare(`SELECT SUM(status='new') fresh, SUM(status='assigned') assigned, SUM(status='accepted') accepted,
+  // «новые» — поступившие за сутки / неделю: статус 'new' (ещё не назначена) живёт секунды, по нему всегда был 0
+  const n = Math.floor(Date.now() / 1000);
+  const r = db.prepare(`SELECT SUM(created_ts>=?) day, SUM(created_ts>=?) week,
+                               SUM(status IN ('new','assigned')) waiting, SUM(status='accepted') accepted,
+                               SUM(status IN ('new','assigned','accepted') AND (notified_close=1 OR notified_respond=1)) overdue,
+                               SUM(status IN ('new','assigned','accepted') AND kind='petition') petitions,
                                SUM(result='satisfied') satisfied, SUM(result='rejected') rejected
-                        FROM complaints WHERE status!='old'`).get();
+                        FROM complaints WHERE status!='old'`).get(n - 86400, n - 7 * 86400);
+  const v = (x) => String(x ?? 0);
   const e = new EmbedBuilder().setColor(COLOR).setTitle('📋 Статистика жалоб').addFields(
-    { name: '🔔 Новые', value: String(r.fresh ?? 0), inline: true },
-    { name: '📋 Назначены', value: String(r.assigned ?? 0), inline: true },
-    { name: '🟡 В работе', value: String(r.accepted ?? 0), inline: true },
-    { name: '🟢 Удовлетворены', value: String(r.satisfied ?? 0), inline: true },
-    { name: '🔴 Отклонены', value: String(r.rejected ?? 0), inline: true },
+    { name: '📥 Поступило за 24 ч', value: v(r.day), inline: true },
+    { name: '📥 За 7 дней', value: v(r.week), inline: true },
+    { name: '📨 Ходатайств открыто', value: v(r.petitions), inline: true },
+    { name: '⏳ Ждут принятия', value: v(r.waiting), inline: true },
+    { name: '🟡 В работе', value: v(r.accepted), inline: true },
+    { name: '⏰ Просрочены сейчас', value: v(r.overdue), inline: true },
+    { name: '🟢 Удовлетворены', value: v(r.satisfied), inline: true },
+    { name: '🔴 Отклонены', value: v(r.rejected), inline: true },
+    { name: '​', value: '​', inline: true },
   ).setFooter({ text: stamp() });
   return i.reply({ embeds: [e], ...EPH });
 }
@@ -514,8 +526,9 @@ export async function complaintsStats(client, i) {
  */
 export async function registerCommands(client) {
   const global = getSetting('commands_scope') === 'global';
-  // /analyze всегда глобальная — только так она есть и в ЛС с ботом
-  await client.application.commands.set(global ? [...commands, analyzeCommand] : [analyzeCommand]).catch((e) => console.error('global commands:', e.message));
+  // /analyze и команды для ЛС (кабинет, мои дела, отпуск, поиск…) всегда глобальные — только так они есть и в ЛС с ботом
+  await client.application.commands.set(global ? [...commands, ...dmCommands, analyzeCommand] : [...dmCommands, analyzeCommand])
+    .catch((e) => console.error('global commands:', e.message));
   for (const g of client.guilds.cache.values()) await registerGuildCommands(client, g);
 }
 export const registerGuildCommands = (client, guild) =>
@@ -534,7 +547,7 @@ export async function sync(client, i) {
   await refreshOpenCards(client);
   await refreshOpenMentorships(client);
   return i.editReply((global
-    ? `Команды (${commands.length}) зарегистрированы глобально, серверные убраны. Появятся у всех в течение часа.`
-    : `Команды (${commands.length}) зарегистрированы на всех серверах бота, глобальные убраны.`) +
+    ? `Команды (${commands.length + dmCommands.length + 1}) зарегистрированы глобально, серверные убраны. Появятся у всех в течение часа.`
+    : `Команды (${commands.length}) зарегистрированы на всех серверах бота; глобальные — только работающие и в ЛС (${dmCommands.length + 1}).`) +
     '\nПанели и карточки жалоб и кураторств перерисованы на всех серверах.');
 }

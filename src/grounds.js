@@ -3,6 +3,7 @@ import { db, getSetting, setSetting } from './db.js';
 import { fetchPost, fetchPostDoc, forumThreadUrl } from './forum.js';
 import { askJSON, provider } from './analyze.js';
 import { C, nowTs, safeText, stamp } from './util.js';
+import { petitionOf } from './doc.js';
 
 /**
  * Возможные основания для отказа в принятии обращения (ст. 6 ч. 1 Регламента) — подсказка исполнителю
@@ -156,6 +157,8 @@ export function formIssues(title, text, format, images = 0, petition = null) {
     else if (!/[A-Za-zА-Яа-яЁё]{2,}\s+[A-Za-zА-Яа-яЁё]{2,}/.test(t[2])) out.push('в заголовке нет имени и фамилии');
   }
   if (PLACEHOLDER.test(text)) out.push('остался текст из образца (не заменён своим)');
+  // оформление (без жирного, цвета…) — требование Регламента к обращениям (ст. 3 ч. 2); в форме ходатайства его нет
+  if (petition) return out;
   const marks = [format?.bold && 'жирный', format?.italic && 'курсив', format?.underline && 'подчёркивание',
     format?.strike && 'зачёркивание', format?.color && 'цветной текст', format?.size && 'другой размер шрифта'].filter(Boolean);
   if (marks.length) out.push(`выделение текста: ${marks.join(', ')} (ст. 3 ч. 2)`);
@@ -248,6 +251,14 @@ async function aiIssues(title, text) {
 /** Возможные основания: { a: [...], b: [...], ... } — пустые не включаются */
 export async function checkGrounds(c, preloaded = null) {
   const doc = preloaded ?? await fetchPostDoc(c.url);
+  const petition = kindOf(c) ?? petitionOf(doc.title || c.title, doc.text);
+  // ходатайство: Регламент (ст. 6 — основания отказа обращений) к нему не относится — только форма ходатайства
+  // и мат; ни повторного обращения, ни проверки ИИ по Регламенту
+  if (petition) {
+    const found = { a: formIssues(doc.title || c.title, doc.text, doc.format, doc.images, true), d: swearIssues(doc.text) };
+    for (const k of Object.keys(found)) if (!found[k].length) delete found[k];
+    return { found, ai: false };
+  }
   const found = { a: formIssues(doc.title || c.title, doc.text, doc.format, doc.images, kindOf(c)), v: repeatIssues(c), d: swearIssues(doc.text) };
   let ai = false;
   try {
@@ -269,14 +280,19 @@ const WIDE = 33;
 /** Ходатайство или жалоба по карточке; null — старая запись без отметки (определяется по тексту) */
 const kindOf = (c) => (c?.kind ? c.kind === 'petition' : null);
 
+/** Что показывать: у ходатайства — только форма и мат (Регламент обращений к нему не относится) */
+const shownKeys = (c) => (c?.kind === 'petition' ? ['a', 'd'] : ['a', 'b', 'v', 'g', 'd']);
+
 export function groundsEmbed(c, found, ai) {
   const pet = c?.kind === 'petition';
-  // у ходатайства п. «а» — не по форме ходатайства, ссылка — на форму подачи ходатайств
-  const lines = ['a', 'b', 'v', 'g', 'd'].filter((k) => found[k]).map((k) =>
-    `**п. «${LETTER[k]}» — ${pet && k === 'a' ? 'не по форме ходатайства' : GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`);
-  const ref = pet ? `[Форма подачи ходатайств](${petitionFormUrl()}) · [Ст. 6 ч. 1 Регламента](${reglamentUrl()})` : `[Ст. 6 ч. 1 Регламента](${reglamentUrl()})`;
-  return new EmbedBuilder().setColor(C.warn).setTitle('⚠️ Возможные основания для отказа')
-    .setDescription(`${ref}\n\n${lines.join('\n\n')}`.slice(0, 3800) +
+  // ходатайство: без пунктов и статей Регламента — список замечаний по форме ходатайства и ссылка на неё
+  const body = pet
+    ? shownKeys(c).flatMap((k) => found[k] ?? []).map((x) => `• ${safeText(x)}`).join('\n')
+    : shownKeys(c).filter((k) => found[k]).map((k) =>
+      `**п. «${LETTER[k]}» — ${GROUND[k]}**\n${found[k].map((x) => `• ${k === 'v' ? x : safeText(x)}`).join('\n')}`).join('\n\n');
+  const ref = pet ? `[Форма подачи ходатайств](${petitionFormUrl()})` : `[Ст. 6 ч. 1 Регламента](${reglamentUrl()})`;
+  return new EmbedBuilder().setColor(C.warn).setTitle(pet ? '⚠️ Не по форме ходатайства' : '⚠️ Возможные основания для отказа')
+    .setDescription(`${ref}\n\n${body}`.slice(0, 3800) +
       '\n\n-# Подсказка бота — решение принимает исполнитель.')
     // невидимые символы (U+2800) в подписи растягивают карточку до ширины карточки жалобы над ней
     .setFooter({ text: `${stamp()}${'⠀'.repeat(WIDE)}` });
@@ -288,10 +304,12 @@ export function groundsOf(tid) {
   const found = r ? JSON.parse(r.found) : {};
   // «повторное обращение» — заново при каждой перерисовке: та жалоба могла с тех пор закрыться или получить отказ
   const c = r && db.prepare('SELECT * FROM complaints WHERE thread_id=?').get(tid);
-  if (c) {
+  if (c && c.kind !== 'petition') {
     const v = repeatIssues(c);
     if (v.length) found.v = v; else delete found.v;
   }
+  // у ходатайства сохранённые до 09.12.2026 пункты Регламента («б», «в», «г») не показываем
+  for (const k of Object.keys(found)) if (!shownKeys(c).includes(k)) delete found[k];
   return Object.keys(found).length ? { found, ai: !!r.ai } : null;
 }
 
@@ -332,10 +350,12 @@ export async function recheckForm(c) {
   if (!r) return false;
   const doc = await fetchPostDoc(c.url);
   const found = JSON.parse(r.found);
-  const before = JSON.stringify(found.a ?? []);
+  const before = JSON.stringify(found);
   const a = formIssues(doc.title || c.title, doc.text, doc.format, doc.images, kindOf(c));
   if (a.length) found.a = a; else delete found.a;
-  if (JSON.stringify(found.a ?? []) === before) return false;
+  // ходатайство: пункты Регламента обращений, сохранённые раньше (ИИ, повторное обращение), убираем
+  if (c.kind === 'petition') for (const k of Object.keys(found)) if (!shownKeys(c).includes(k)) delete found[k];
+  if (JSON.stringify(found) === before) return false;
   db.prepare('UPDATE complaint_grounds SET found=? WHERE thread_id=?').run(JSON.stringify(found), c.thread_id);
   return true;
 }

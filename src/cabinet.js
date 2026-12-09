@@ -2,7 +2,7 @@ import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedB
 import { fileURLToPath } from 'node:url';
 import { db } from './db.js';
 import { STATUS as CASE_STATUS } from './cases.js';
-import { positionOf } from './roles.js';
+import { positionAnywhere } from './access.js';
 import { messageUrl } from './mirror.js';
 import { COLOR, EPH, isOnVacation, mskDate, nowTs, safeText, stamp } from './util.js';
 
@@ -44,7 +44,7 @@ function buttons(view, period, p) {
 /** Должность по ролям (как в списке выбора прокурора), иначе старшая роль */
 function position(member) {
   const top = member?.roles?.highest;
-  return positionOf(member) ?? (top && top.name !== '@everyone' ? top.name : 'Прокурор');
+  return positionAnywhere(member) ?? (top && top.name !== '@everyone' ? top.name : 'Прокурор');
 }
 
 const personName = (uid) => db.prepare('SELECT name FROM prosecutors WHERE user_id=?').get(uid)?.name ?? null;
@@ -135,8 +135,10 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
       .setFooter({ text: pg.pages > 1 ? `Страница ${pg.n + 1}/${pg.pages} • Всего: ${rows.length}` : stamp() });
   } else if (view === 'load') {
     const from = since(period);
-    const s = db.prepare(`SELECT SUM(status='new') fresh, SUM(status IN ('assigned','accepted')) work, SUM(status='closed') closed,
-                                 SUM(notified_close=1 OR notified_respond=1) overdue,
+    // «поступило» — все жалобы за период (статус 'new' живёт секунды до назначения, по нему всегда был 0)
+    const s = db.prepare(`SELECT COUNT(*) fresh, SUM(status IN ('new','assigned','accepted')) work, SUM(status='closed') closed,
+                                 SUM(status!='closed' AND (notified_close=1 OR notified_respond=1)) overdue,
+                                 SUM(status='closed' AND (notified_close=1 OR notified_respond=1)) late,
                                  SUM(status='closed' AND notified_close=0 AND notified_respond=0) clean,
                                  AVG(CASE WHEN status='closed' AND closed_ts>created_ts THEN closed_ts-created_ts END) avg_close
                           FROM complaints WHERE status!='old' AND created_ts>=?`).get(from);
@@ -145,8 +147,9 @@ export function render(i, view = 'main', period = 'all', p = 0, names = new Map(
     e.setTitle('📊 Статистика нагрузки').setDescription([
       `**Период:** ${PERIODS[period]}`, '',
       '**Общая статистика:**',
-      `• 🔔 Новых: **${s.fresh ?? 0}**`, `• 📋 В работе: **${s.work ?? 0}**`,
-      `• ✅ Закрыто: **${s.closed ?? 0}**`, `• ⏰ Просрочено: **${s.overdue ?? 0}**`, '',
+      `• 📥 Поступило: **${s.fresh ?? 0}**`, `• 📋 В работе: **${s.work ?? 0}**`,
+      `• ✅ Закрыто: **${s.closed ?? 0}**`, `• ⏰ Просрочено сейчас: **${s.overdue ?? 0}**`,
+      `• ⌛ Закрыто с просрочкой: **${s.late ?? 0}**`, '',
       '**Метрики:**', `• Средний срок закрытия: **${avg}**`, `• Эффективность: **${eff}**`,
     ].join('\n')).setFooter({ text: stamp() });
     // график: активные и закрытые по исполнителям (самые нагруженные)

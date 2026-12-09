@@ -1,6 +1,7 @@
 import { GatewayIntentBits } from 'discord.js';
 import { db } from './db.js';
 import { everywhere, hasRulesFor, isSeniorMember, memberHas, prosecutorFacts, syncProsecutorRecord } from './access.js';
+import { isMainGuild } from './guard.js';
 import { conf } from './config.js';
 import { fetchMembers, rememberName } from './util.js';
 import { handOverComplaints, workOf } from './workload.js';
@@ -21,7 +22,8 @@ export async function syncPeople(client) {
   if (!hasMembersIntent(client)) return null;
   const byUser = new Map(); // один человек — его участники на всех серверах бота
   const judges = new Map();
-  for (const g of client.guilds.cache.values()) {
+  // основной сервер — последним: его ники перезаписывают ники со второго сервера в справочнике
+  for (const g of [...client.guilds.cache.values()].sort((a, b) => Number(isMainGuild(a.id)) - Number(isMainGuild(b.id)))) {
     const members = await fetchMembers(g).catch((e) => { console.error(`Участники ${g.name}:`, e.message); return null; });
     if (!members) return null; // не удалось прочитать сервер — ничего не удаляем
     for (const m of members.values()) {

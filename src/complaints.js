@@ -5,10 +5,10 @@ import {
 import { db, getSetting, setSetting } from './db.js';
 import { applicantFromTitle, fetchComplaintDetails, fetchFirstPost, fetchPage, fetchThreads, numberOf, uniqueThreads } from './forum.js';
 import { analyzeText, docWarnings, mayUseAI, resultEmbed } from './analyze.js';
-import { can, isLeader, isSenior } from './access.js';
+import { can, isLeader, isSenior, rankAnywhere } from './access.js';
 import { accusedIds } from './restricted.js';
 import { workChanged } from './events.js';
-import { rankById, rankOfMember, ranks, ranksInText, reviewersOf } from './hierarchy.js';
+import { rankById, ranks, ranksInText, reviewersOf } from './hierarchy.js';
 import { conf } from './config.js';
 import { PETITION_COLOR, docName, isPetition, petitionOf, petitionSubject, words } from './doc.js';
 import { closedText, extendedText, isAlertMessage, resolveAlerts } from './alerts.js';
@@ -493,7 +493,7 @@ async function handleComplaint(client, i) {
       return i.reply({ content: '⛔ Нет прав: назначать жалобы может руководство.', ...EPH });
     }
     // жалобу на сотрудника ОГП назначают те, кто её рассматривает по иерархии (и ГП с полным доступом)
-    if (reviewerRanks(c) && !can(i, 'full') && !fitsRank(c, rankOfMember(i.member)?.id)) {
+    if (reviewerRanks(c) && !can(i, 'full') && !fitsRank(c, rankAnywhere(i.member)?.id)) {
       return i.reply({ content: `⛔ Назначать эту жалобу могут: ${reviewerNames(c).join(', ')}.`, ...EPH });
     }
     const userId = action === 'sel' ? i.values[0] : pickAuto(c);
