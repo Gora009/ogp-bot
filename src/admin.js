@@ -51,6 +51,16 @@ const PANEL_PAYLOADS = {
   vacations: () => vacationsPanelPayload(), mentoring: () => mentoringPanelPayload(), feedback: () => feedbackPanelPayload(),
 };
 
+/**
+ * Поставить панель заново в другой канал (починка сервера: канал панели удалили и создали заново).
+ * «Обратная связь» живёт веткой внутри форума — её ставят только через /setup (false).
+ */
+export async function repostPanel(client, type, channelId) {
+  if (type === 'feedback') return false;
+  await putPanel(client, type, channelId, PANEL_PAYLOADS[type]?.() ?? null);
+  return true;
+}
+
 /** При запуске перерисовывает опубликованные панели — после обновления бота не нужно заново делать /setup */
 export async function refreshPanels(client) {
   for (const p of db.prepare('SELECT * FROM panels WHERE message_id IS NOT NULL').all()) {

@@ -117,6 +117,13 @@ const list = [
   { name: 'faq', description: 'FAQ и справка по боту' },
   { name: 'settings', description: 'Все настройки бота в одном окне' },
   {
+    name: 'repair', description: 'Починить сервер после рейда: вернуть роли, каналы, баны и роли людям',
+    options: [
+      { name: 'hours', description: 'За сколько последних часов искать разрушения (по умолчанию 24)', type: O.Integer, min_value: 1, max_value: 1080 },
+      { name: 'user', description: 'Виновник (если бот не нашёл его сам)', type: O.User },
+    ],
+  },
+  {
     name: 'logs', description: 'Журнал бота: кто что сделал — по дням, сотрудникам и видам событий',
     options: [
       { name: 'date', description: 'День: 26.11, 26.11.2026, вчера (по умолчанию — сегодня)', type: O.String },

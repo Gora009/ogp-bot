@@ -29,6 +29,7 @@ import { handleLogs, openLogs, parseDay } from './logview.js';
 import { analyze } from './analyze.js';
 import { DM_COMMANDS } from './commands.js';
 import { distribution, profile } from './staff.js';
+import { giveBackRoles, handleRepair, repair, snapshotGuilds } from './repair.js';
 
 const { DISCORD_TOKEN } = process.env;
 const POLL_MS = Math.max(10, Number(process.env.POLL_SECONDS || 30)) * 1000;
@@ -61,14 +62,14 @@ const commandHandlers = {
   complaints: admin.complaintsStats, find_complaint: admin.findComplaint, faq, cabinet,
   vacation: vac.vacation, vacations: vac.vacations, cancel_vacation: vac.cancelVacation,
   register_case: cases.registerCase, case: cases.caseInfo, case_history: cases.caseHistory, cases: cases.casesStats,
-  my_cases: cases.myCases, request_case: cases.requestCase, curators: mnt.curators, settings, analyze,
+  my_cases: cases.myCases, request_case: cases.requestCase, curators: mnt.curators, settings, analyze, repair,
   logs: (client, i) => openLogs(client, i, { day: parseDay(i.options.getString('date')), user: i.options.getUser('user')?.id ?? null }),
 };
 
 /** Кнопки, списки и формы → обработчики по префиксу customId */
 const componentHandlers = {
   c: handleComponent, case: cases.handleCase, faq: handleFaq, mnt: mnt.handleMentoring,
-  res: res.handleResign, vac: vac.handleVac, fb: handleFeedback, lg: handleLogs, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm,
+  res: res.handleResign, vac: vac.handleVac, fb: handleFeedback, lg: handleLogs, cab: handleCab, auto: handleAuto, set: handleSettings, form: handleForm, rep: handleRepair,
 };
 
 /**
@@ -236,6 +237,8 @@ function boot(useMembers) {
   // базы прокуроров и судей — по ролям
   installPeopleSync(client);
   setAccessChangeHook(() => scheduleSync(client));
+  // вернулся тот, кого выгнали при рейде, — прежние роли обратно (src/repair.js)
+  client.on('guildMemberAdd', (m) => giveBackRoles(m).catch((e) => console.error('Возврат ролей:', e.message)));
 
   client.once('clientReady', async () => {
     // владелец приложения (или участники команды-владельца) — всегда руководство
@@ -276,6 +279,8 @@ function boot(useMembers) {
       const n = await pollForms(client);
       if (n) console.log(`Ответов Google Форм: ${n}`);
     }, { flaky: true });
+    // снимок устройства серверов раз в 6 ч — для /repair (сам решает, пора ли)
+    loop('snapshot', 30 * 60_000, () => snapshotGuilds(client));
     loop('backup', 3_600_000, () => { if (backupDb()) console.log('Резервная копия базы сохранена в data/backups'); });
   });
 
